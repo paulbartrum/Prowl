@@ -877,6 +877,18 @@ public partial class Paper
     /// <summary>
     /// Creates a generic layout container.
     /// </summary>
+    /// <param name="id">Identifier for the element. Must differ from the other PaperIds used under the same parent, even those on other source lines.</param>
+    /// <returns>A builder for configuring the element</returns>
+    public ElementBuilder Box(PaperId id)
+    {
+        if (id.IsDefault) throw new ArgumentException("An element needs an ID.", nameof(id));
+
+        return Box(id.Name, 0, 0);
+    }
+
+    /// <summary>
+    /// Creates a generic layout container.
+    /// </summary>
     /// <param name="stringID">String identifier for the element</param>
     /// <param name="intID">Integer identifier useful for when creating elements in loops</param>
     /// <param name="lineID">Line number based identifier (auto-provided as Source Line Number)</param>
@@ -917,18 +929,39 @@ public partial class Paper
     public ElementBuilder Row(string stringID, int intID = 0, [CallerLineNumber] int lineID = 0)
         => Box(stringID, intID, lineID).LayoutType(LayoutType.Row);
 
+    /// <summary>Creates a row layout container (horizontal layout).</summary>
+    /// <param name="id">Identifier for the element. Must differ from the other PaperIds used under the same parent, even those on other source lines.</param>
+    public ElementBuilder Row(PaperId id)
+        => Box(id).LayoutType(LayoutType.Row);
+
     /// <summary>
     /// Creates a column layout container (vertical layout).
     /// </summary>
     public ElementBuilder Column(string stringID, int intID = 0, [CallerLineNumber] int lineID = 0)
         => Box(stringID, intID, lineID).LayoutType(LayoutType.Column);
 
+    /// <summary>Creates a column layout container (vertical layout).</summary>
+    /// <param name="id">Identifier for the element. Must differ from the other PaperIds used under the same parent, even those on other source lines.</param>
+    public ElementBuilder Column(PaperId id)
+        => Box(id).LayoutType(LayoutType.Column);
+
     /// <summary>Create a grid container. Set the column count with Columns.</summary>
     public ElementBuilder Grid(string stringID, int intID = 0, [CallerLineNumber] int lineID = 0)
         => Box(stringID, intID, lineID).LayoutType(LayoutType.Grid);
+
+    /// <summary>Create a grid container. Set the column count with Columns.</summary>
+    /// <param name="id">Identifier for the element. Must differ from the other PaperIds used under the same parent, even those on other source lines.</param>
+    public ElementBuilder Grid(PaperId id)
+        => Box(id).LayoutType(LayoutType.Grid);
+
     /// <summary>Create a container whose children share the same content box.</summary>
     public ElementBuilder Overlay(string stringID, int intID = 0, [CallerLineNumber] int lineID = 0)
         => Box(stringID, intID, lineID).Overlay();
+
+    /// <summary>Create a container whose children share the same content box.</summary>
+    /// <param name="id">Identifier for the element. Must differ from the other PaperIds used under the same parent, even those on other source lines.</param>
+    public ElementBuilder Overlay(PaperId id)
+        => Box(id).Overlay();
 
     /// <summary>
     /// Moves the current parent element to the root of the hierarchy.
@@ -1043,6 +1076,14 @@ public partial class Paper
     public void PushID(string id)
     {
         PushID(id.GetHashCode());
+    }
+
+    /// <summary>
+    /// Pushes an ID onto the ID stack to create a new scope.
+    /// </summary>
+    public void PushID(PaperId id)
+    {
+        PushID(id.Name);
     }
 
     /// <summary>

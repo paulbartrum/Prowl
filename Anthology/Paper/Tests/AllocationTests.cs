@@ -90,6 +90,46 @@ public class AllocationTests
     }
 
     [Fact]
+    public void Composed_ids_do_not_allocate_after_the_first_frame()
+    {
+        var paper = NewPaper();
+        PaperId root = "root";
+        Guid guid = Guid.NewGuid();
+
+        void Frame()
+        {
+            paper.BeginFrame(1f / 60f);
+            using (paper.Column(root).Enter())
+            {
+                for (int i = 0; i < 500; i++)
+                {
+                    PaperId row = $"{root}_row_{i}";
+                    using (paper.Row(row).Height(1).Enter())
+                    {
+                        paper.PushID($"{row}_scope");
+                        paper.Box($"{row}_{guid}_{DayOfWeek.Friday}_{2.5f}");
+                        paper.Box(row + "_label");
+                        paper.PopID();
+                    }
+                }
+            }
+            paper.EndFrame();
+        }
+
+        for (int i = 0; i < 100; i++) Frame();
+
+        long minimum = long.MaxValue;
+        for (int i = 0; i < 50; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Frame();
+            minimum = Math.Min(minimum, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, minimum);
+    }
+
+    [Fact]
     public void A_closed_screens_callbacks_are_collectible_after_the_next_frame()
     {
         var paper = NewPaper();
