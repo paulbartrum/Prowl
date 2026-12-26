@@ -53,7 +53,6 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>Bins each view's lights, decals and probes by screen tile and depth before its features draw.</summary>
     internal SpatialBinPass SpatialBins { get; }
     private readonly Dictionary<int, CameraFrame> _cameras = [];
-    private readonly Dictionary<(int Page, PrimitiveTopology Topology), VertexSource> _vertexSources = [];
     private readonly List<PlannedInstance> _planned = [];
     private readonly RenderStore _store;
     private readonly FrameGraph _graph;
@@ -248,17 +247,6 @@ internal sealed partial class FramePipeline : IDisposable
         }
     }
 
-    public VertexSource VertexSource(int page, PrimitiveTopology topology)
-    {
-        DeviceBuffer indices = Geometry.Pages[page].Indices;
-        if (!_vertexSources.TryGetValue((page, topology), out VertexSource? source))
-        {
-            source = new VertexSource(topology).SetIndexBuffer(indices, IndexFormat.UInt32, indices.SizeInBytes / 4);
-            _vertexSources[(page, topology)] = source;
-        }
-        return source;
-    }
-
     private int _drawCalls, _drawCommands, _shadowDrawCalls, _shadowDrawCommands;
 
     /// <summary>The counts of the last frame recorded. Any thread.</summary>
@@ -321,13 +309,13 @@ internal sealed partial class FramePipeline : IDisposable
             WorldReflections reflections = world.World.Reflections;
             if (reflections.CaptureDue)
             {
-                CaptureSky(world, time);
+                CaptureSky(world);
                 float exposure = reflections.CaptureExposure;
                 RenderWorld host = world.World;
                 readbacks.Add(new ReadbackRequest { Name = $"{WorldName(world)} sky ambient readback", Buffer = reflections.SkyAmbient, Size = reflections.SkyAmbient.SizeInBytes, BufferDone = readback => host.ReceiveSkyAmbient(readback, exposure) });
             }
             foreach (ProbeCapture capture in reflections.Captures)
-                CaptureProbe(world, capture, time);
+                CaptureProbe(world, capture);
         }
 
         OrderViews(views);
@@ -344,7 +332,13 @@ internal sealed partial class FramePipeline : IDisposable
                 _textures.TrackView(camera.ViewTable);
             }
 
-            Draw(camera, view, viewFeatures[index], world, time);
+            PlanView(camera, view, viewFeatures[index], world);
+        }
+
+        foreach (PlannedInstance planned in _planned)
+        {
+            if (planned.Data is CameraFrame camera)
+                PrepareView(camera, time);
         }
 
         PrepareShadows();
@@ -412,7 +406,10 @@ internal sealed partial class FramePipeline : IDisposable
         return new FrameStats(views.Length, _drawCalls, _drawCommands, _shadowDrawCalls, _shadowDrawCommands, ShadowsAdded, ShadowsGrown, ShadowsShrunk, ShadowViewsDrawn, ShadowCopiesMade) { ViewStats = drawn };
     }
 
-    private void Draw(CameraFrame camera, in ViewDesc view, RenderFeature[] features, WorldFrame world, in FrameTime time)
+    // Picks a view's features and buckets the passes they draw. Every view is planned before any is prepared, as a pass
+    // bucketed for the first time moves renderables between the CPU's cull and the GPU's, and one an earlier view left to
+    // the GPU would be drawn by neither.
+    private void PlanView(CameraFrame camera, in ViewDesc view, RenderFeature[] features, WorldFrame world)
     {
         camera.LastFrame = _frame;
         camera.Desc = view;
@@ -423,6 +420,12 @@ internal sealed partial class FramePipeline : IDisposable
         }
         if (view.Cut)
             camera.HasPrevious = false;
+        if (camera.World != world)
+        {
+            // Counts an empty cull on the CPU and the GPU, so no renderable holds or fades from a level of the other world's
+            camera.LodState.Begin(0);
+            camera.CullStamp++;
+        }
         camera.World = world;
         camera.HostBuffers = world.World.Globals.BufferList;
         camera.Cubes = world.World.Reflections.SampledCubes();
@@ -441,7 +444,23 @@ internal sealed partial class FramePipeline : IDisposable
         camera.ShapeKey = shape;
         ResolveScreenLighting(camera, shape, width, height);
         camera.ListSelectedPasses();
-        Prepare(camera, view, world, time, width, height);
+        if (view.CullingMask != 0)
+        {
+            foreach ((PassType type, _) in camera.PassLists)
+                world.Buckets.Pass(type);
+        }
+        camera.View.PixelWidth = width;
+        camera.View.PixelHeight = height;
+        bool capture = view.Kind is ViewKind.SkyCapture or ViewKind.ReflectionProbe;
+        _planned.Add(new PlannedInstance(capture ? PlannedKind.Capture : PlannedKind.Host, world, camera, view.Name ?? camera.DefaultName(capture)));
+    }
+
+    // Culls a planned view and settles what depends on what it draws
+    private void PrepareView(CameraFrame camera, in FrameTime time)
+    {
+        CameraShape shape = camera.ShapeKey;
+        uint width = camera.View.PixelWidth, height = camera.View.PixelHeight;
+        Prepare(camera, camera.Desc, camera.World, time, width, height);
         UpdateSceneCopies(camera, shape, width, height);
         camera.FogWritten = false;
         if ((shape.Targets & SceneTargets.Reactive) != 0 && !DrawsTransmission(camera))
@@ -450,10 +469,6 @@ internal sealed partial class FramePipeline : IDisposable
         // A view that displaces its GBuffer this frame puts the lifted normals and motion on the scene
         if (camera.Displaces && camera.Info.DisplacementCell > 0 && FeatureSelection.Has(camera.Selected, FeatureGroup.Displacement))
             camera.ShapeKey = camera.ShapeKey with { Targets = camera.ShapeKey.Targets | SceneTargets.Normals | SceneTargets.Motion };
-        camera.View.PixelWidth = width;
-        camera.View.PixelHeight = height;
-        bool capture = view.Kind is ViewKind.SkyCapture or ViewKind.ReflectionProbe;
-        _planned.Add(new PlannedInstance(capture ? PlannedKind.Capture : PlannedKind.Host, world, camera, view.Name ?? camera.DefaultName(capture)));
     }
 
     private static void ResolveScreenLighting(CameraFrame camera, CameraShape shape, uint width, uint height)
@@ -959,10 +974,16 @@ internal sealed partial class FramePipeline : IDisposable
         }
     }
 
-    // A feature drawing the view's renderables before its late prepass would miss the ones only the late cull finds
-    private static bool DrawsBeforeLatePrepass(CameraFrame camera) => camera.Selected.Exists(static feature =>
-        (feature.Slot < RenderSlot.Prepass || feature.Slot == RenderSlot.Prepass && feature.Order < LatePrepassFeature.LateOrder)
-        && Array.Exists(feature.PassArray, static type => type != PassType.Prepass));
+    // A feature drawing the view's renderables before what the late cull finds is drawn would miss those
+    private static bool DrawsBeforeLate(CameraFrame camera)
+    {
+        foreach (RenderFeature feature in camera.Selected)
+        {
+            if (LateDrawFeature.RunsBefore(feature, camera) && Array.Exists(feature.PassArray, type => type != PassType.Prepass && !(camera.OccludesInGBuffer && type == PassType.GBuffer)))
+                return true;
+        }
+        return false;
+    }
 
     // A prepass setting its own fragment depth may write it nearer than its geometry, hiding what is behind it
     private bool SetsDepthInPrepass(DrawList prepass)
@@ -995,7 +1016,7 @@ internal sealed partial class FramePipeline : IDisposable
         bool drawsPrepass = camera.Selected.Exists(static feature => feature is DrawPassFeature { Type: var type } && type == PassType.Prepass);
         LodView lod = shadow ? camera.OwnLod : LodView.Of(view, world.World._lodSnapshot, camera.LodState, time.Time, drawsPrepass);
         Array.Fill(camera.Roots, SpatialRoots.None);
-        camera.Occludes = false;
+        camera.Occludes = camera.OccludesInGBuffer = false;
         camera.CullFrozen = false;
         Array.Clear(camera.BinCounts);
         camera.BinSphereList.Clear();
@@ -1010,6 +1031,7 @@ internal sealed partial class FramePipeline : IDisposable
             camera.Forward.Clear();
             camera.Transparent.Clear();
             camera.PrepassLate.Clear();
+            camera.GBufferLate.Clear();
             foreach ((PassType type, DrawList list) in camera.PassLists)
                 world.Buckets.Build(world.Buckets.Pass(type), frustum, list, camera.Sink.For(list));
         }
@@ -1030,13 +1052,14 @@ internal sealed partial class FramePipeline : IDisposable
             if (drawsPrepass)
                 DepthEqualAfterPrepass(camera.Forward);
             bool cameraKind = view.Kind is ViewKind.Game or ViewKind.SceneView or ViewKind.Preview or ViewKind.RenderTexture;
-            camera.Occludes = OcclusionCulling && view.OcclusionCulling && cameraKind && drawsPrepass && layers == 1 && camera.Prepass.Gpu != null
-                && (lit == null || view.EarlyDepth == EarlyDepth.All) && !DrawsBeforeLatePrepass(camera) && !SetsDepthInPrepass(camera.Prepass);
+            bool mayOcclude = OcclusionCulling && view.OcclusionCulling && cameraKind && layers == 1, inGBuffer = lit is not null and not EarlyDepth.All;
+            camera.Occludes = mayOcclude && !inGBuffer && drawsPrepass && camera.Prepass.Gpu != null && !DrawsBeforeLate(camera) && !SetsDepthInPrepass(camera.Prepass);
             camera.CullFrozen = FreezeCulling && cameraKind;
             if (camera.Occludes && !camera.CullFrozen)
-                world.Buckets.BuildLate(camera.PrepassLate, lit);
+                world.Buckets.BuildLate(0, camera.PrepassLate, lit);
             else
                 camera.PrepassLate.Clear();
+            camera.GBufferLate.Clear();
             camera.Displaces = false;
             foreach ((PassType type, DrawList list) in camera.PassLists)
             {
@@ -1044,8 +1067,16 @@ internal sealed partial class FramePipeline : IDisposable
                 if (type != PassType.GBuffer)
                     continue;
                 camera.Displaces = KeepsHeight(list);
+                camera.OccludesInGBuffer = mayOcclude && inGBuffer && list.Gpu != null && !list.Calls.Exists(call => DrawPrograms.DrawsNearer(call.Program));
+                camera.OccludesInGBuffer = camera.OccludesInGBuffer && !DrawsBeforeLate(camera);
+                camera.Occludes |= camera.OccludesInGBuffer;
+                if (camera.OccludesInGBuffer && !camera.CullFrozen)
+                    world.Buckets.BuildLate(world.Buckets.Pass(type), camera.GBufferLate, null);
                 if (drawsPrepass)
+                {
                     DepthEqualAfterEarlyDepth(list, view.EarlyDepth);
+                    DepthEqualAfterEarlyDepth(camera.GBufferLate, view.EarlyDepth);
+                }
             }
             world.Buckets.BuildTransparent(frustum, camera.Transparent, sink.For(camera.Transparent)?.Sorted);
 

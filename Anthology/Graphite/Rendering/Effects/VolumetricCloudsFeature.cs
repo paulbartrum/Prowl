@@ -18,6 +18,12 @@ namespace Prowl.Graphite.Rendering;
 public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
 {
     private const int MapResolution = 512;
+
+    // The weather map redraws this share of its blocks each frame while the clouds form slowly, matches CLOUD_MAPS
+    private const int MapTurns = 16;
+
+    // The most a frame's change in formation may be for the rest of the map to wait its turn
+    private const float SlowFormation = 0.0005f;
     private const int TemporalFrames = 4;
     private const int ShadowCascades = 4;
 
@@ -49,15 +55,15 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         public bool Temporal, UsesShadows;
         public int Frame, Epoch;
         public Float2 Wind;
-        public int MapEpoch;
+        public int MapEpoch, MapTurn;
         public float MapFormation;
         public long MapFirstX, MapFirstZ;
         public float MapTexel;
     }
 
     // The world's cloud shadow map, which every view reads: cascades side by side, each square to the sun around where a
-    // camera was when it was drawn, the smallest first. The first camera drawn each frame draws half of them again, in
-    // ShadowPass, the even cascades or the odd ones by Turn. Blur holds one cascade between the two passes of its blur
+    // camera was when it was drawn, the smallest first. The first camera drawn each frame draws one of them again, in
+    // ShadowPass, the cascade whose Turn it is. Blur holds one cascade between the two passes of its blur
     private sealed class Shadows(RenderTexture map, RenderTexture blur, int resolution)
     {
         public readonly RenderTexture Map = map, Blur = blur;
@@ -454,8 +460,8 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         context.Fullscreen(_composite, _properties);
     }
 
-    // The first camera draws half the cascades of the shadow map each frame, every other cascade in turn, so each is at
-    // most a frame old and the wind carries it on from where it was drawn, read along the sun's direction it was drawn
+    // The first camera draws one cascade of the shadow map each frame, each in turn, so each is at most three frames old
+    // and the wind carries it on from where it was drawn, read along the sun's direction it was drawn
     // with. All of them are drawn when the settings change.
     // They lie around the shadow centre, or around the camera without one. Each cascade reaches a third as far as the
     // next, the last as far as the clouds
@@ -479,7 +485,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         bool all = shadows.Epoch != s.Epoch;
         for (int c = 0; c < ShadowCascades; c++)
         {
-            if (!all && (c & 1) != shadows.Turn)
+            if (!all && c != shadows.Turn)
                 continue;
             float half = s.Reach / MathF.Pow(3f, ShadowCascades - 1 - c);
             float height = half * sunHigh + (clouds + half * half / (2f * s.Shape.W)) * sunLow;
@@ -496,7 +502,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
             BlurCascade(context, map, context.Get(state.ShadowBlur), c, shadows.Resolution);
         }
         shadows.Epoch = s.Epoch;
-        shadows.Turn ^= 1;
+        shadows.Turn = (shadows.Turn + 1) % ShadowCascades;
     }
 
     // Binds the shadow map for the march, every cascade's place and how far the wind carried it since it was drawn
@@ -587,7 +593,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
 
     // The map covers the clouds' reach around the view's camera, on a lattice the wind carries along. Each texel holds its
     // lattice point for as long as the point is in the square, wrapped around the map, so only the texels the square
-    // newly covers are drawn
+    // newly covers are drawn, and a share of the others in turn as the clouds form
     private void DrawMaps(FeatureContext context, ViewState state, Double3 camera)
     {
         CloudSettings s = _settings;
@@ -600,10 +606,14 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
 
         RenderTexture maps = context.Get(state.Maps);
         RenderTexture? previous = context.History(state.Maps);
-        bool held = previous != null && context.HasPreviousFrame && state.MapEpoch == s.Epoch && state.MapTexel == texel && state.MapFormation == s.Heights.X;
+        bool held = previous != null && context.HasPreviousFrame && state.MapEpoch == s.Epoch && state.MapTexel == texel;
+        float formed = MathF.Abs(s.Heights.X - state.MapFormation);
+        formed = MathF.Min(formed, 1f - formed);
+        held &= formed <= SlowFormation;
+        int turn = formed > 0f ? state.MapTurn++ % MapTurns : -1;
         _properties.SetTexture("_CloudMapsPrevious", previous?.ColorTextures[0] ?? s.Noise2D!, context.PointClamp);
         _properties.SetFloat4("_CloudMapWindow", new Float4(firstX, firstZ, state.MapFirstX, state.MapFirstZ));
-        _properties.SetFloat2("_CloudMapState", new Float2(held ? 1f : 0f, texel));
+        _properties.SetFloat3("_CloudMapState", new Float3(held ? 1f : 0f, texel, turn));
         _properties.SetFloat("_CloudMapSize", MapResolution);
         context.Fullscreen(_maps, maps, _properties, shared: true);
         (state.MapFirstX, state.MapFirstZ, state.MapEpoch, state.MapTexel, state.MapFormation) = (firstX, firstZ, s.Epoch, texel, s.Heights.X);

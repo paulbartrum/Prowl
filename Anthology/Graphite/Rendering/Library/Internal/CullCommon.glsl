@@ -6,7 +6,7 @@ struct CullList
 {
     uint pass;
     uint commandBase;      // the list's first GPU command in the view's commands
-    uint role;             // which phase fills the list: 0 both, CullEarlyRole the early alone, CullLateRole the late alone
+    uint role;             // which phase fills the list: 0 both, else one of the roles below
     uint meshlets;         // whether chunks with meshlets the list draws go on to the meshlet cull
     uint mapBase;         // where the list's bucket to command map starts
     uint fades;            // whether the list draws cross fades
@@ -51,6 +51,9 @@ layout(set = 0, binding = 9, std430) buffer Cull_Records { uint records[]; };
 layout(set = 0, binding = 9, std430) readonly buffer Cull_Records { uint records[]; };
 #endif
 layout(set = 0, binding = 10, std430) buffer Cull_Instances { uint instances[]; };
+
+// Per renderable the view's LOD state: from the low byte up the level it kept, the one it drew, the one it fades out of
+// and its generation, then the stamps of the culls that kept and drew it, and when its fade started
 layout(set = 0, binding = 12, std430) buffer Cull_State { uvec4 states[]; };
 
 // Per renderable: whether it was found in view last frame, whether this frame's early phase drew it or left it to the
@@ -78,7 +81,11 @@ const float MaxMeshletShare = 0.5;
 const uint MeshletBit = 1u << 24;
 
 const uint StaticFlag = 1u, StaticOnly = 1u, None = 0xFFu;
-const uint CullEarlyRole = 1u, CullLateRole = 2u;
+// The lists a phase fills alone: the early one, the late one, and the early one with all in the frustum, hidden or not
+const uint CullEarlyRole = 1u, CullLateRole = 2u, CullWholeRole = 3u;
+
+// What a phase draws: renderables in view last frame, those the early phase leaves to the late one, and those the late one found
+const uint DrawSeen = 0u, DrawUnseen = 1u, DrawFound = 2u;
 const uint VisibleBit = 0x80000000u, CandidateBit = 0x40000000u, EarlyBit = 0x20000000u;
 
 uint LayerPlanes(uint layer) { return view.layerPlanes[layer / 4u][layer % 4u]; }
@@ -314,13 +321,18 @@ void Emit(CullList list, uint shape, uint passes, uint level, uint index, bool f
     }
 }
 
-void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint skipRole, bool meshlets)
+bool Fills(uint draw, uint role)
+{
+    return draw == DrawSeen ? role != CullLateRole : draw == DrawUnseen ? role == CullWholeRole : role == 0u || role == CullLateRole;
+}
+
+void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint draw, bool meshlets)
 {
     uint passes = (shapes[shape] >> 8) & 0xFFu;
     for (uint l = 0u; l < view.counts.y; l++)
     {
         CullList list = view.lists[l];
-        if (list.role == skipRole)
+        if (!Fills(draw, list.role))
             continue;
         bool fading = outgoing >= 0 && list.fades != 0u;
         Emit(list, shape, passes, level, index, fading, false, fade, meshlets);
@@ -362,10 +374,14 @@ uint Cull(uint index)
     bool keeps = view.counts.w != 0u, kept = false;
     uint stamp = view.counts.z;
     uvec4 state = keeps ? states[index] : uvec4(0u);
+    // What an earlier renderable of the index left, told by the generation in the top bits, is not this one's
+    uint generation = bitfieldExtract(object.z, 8, 8);
+    if (state.x >> 24 != generation)
+        state = uvec4(generation << 24, 0u, 0u, 0u);
     uint level = 0u, keptLevel = 0u;
     if (levels > 1u)
     {
-        int chosen = view.levels.y >= 0 ? view.levels.y : bitfieldExtract(int(object.z), 0, 16);
+        int chosen = view.levels.y >= 0 ? view.levels.y : bitfieldExtract(int(object.z), 0, 8);
         if (chosen < 0)
         {
             // A level coarser than the one the view last kept waits until the size falls the hysteresis share under its own
@@ -429,7 +445,7 @@ uint Cull(uint index)
         if (kept)
             state = uvec4((state.x & ~0xFFu) | keptLevel, stamp, state.z, state.w);
         if (fadeView)
-            state = uvec4((state.x & 0xFFu) | drawn << 8 | from << 16, state.y, drawnStamp, floatBitsToUint(start));
+            state = uvec4((state.x & 0xFF0000FFu) | drawn << 8 | from << 16, state.y, drawnStamp, floatBitsToUint(start));
         states[index] = state;
     }
     return 0x80000000u | level | uint(outgoing + 1) << 8 | fade << 16 | meshlets;
