@@ -35,6 +35,7 @@ use to persist their running values between frames.
 
 ```csharp
 void PushID(string id)
+void PushID(PaperId id)
 void PushID(int id)
 void PopID()
 ```

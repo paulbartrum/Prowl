@@ -90,7 +90,7 @@ public sealed class SliderBuilder<T> where T : struct, INumber<T>
     private static readonly bool s_isDecimal = typeof(T) == typeof(decimal);
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly T _value;
     private readonly Action<T> _setter;
@@ -137,10 +137,10 @@ public sealed class SliderBuilder<T> where T : struct, INumber<T>
     private const string KeyDragging = "sl_drag";
     private const string KeyDragStartV = "sl_drag_v";
 
-    internal SliderBuilder(Paper paper, string id, T value, Action<T> setter, T min, T max, OrigamiTheme theme)
+    internal SliderBuilder(Paper paper, PaperId id, T value, Action<T> setter, T min, T max, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _value = value;

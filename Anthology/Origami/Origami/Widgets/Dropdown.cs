@@ -13,7 +13,7 @@ namespace Prowl.OrigamiUI;
 
 /// <summary>
 /// Fluent builder for an Origami single-select dropdown. Construct via
-/// <see cref="Origami.Dropdown{T}(Paper,string,T,Action{T},IReadOnlyList{T})"/> and call
+/// <see cref="Origami.Dropdown{T}(Paper,PaperId,T,Action{T},IReadOnlyList{T})"/> and call
 /// <see cref="Show"/> to render.
 /// </summary>
 /// <remarks>
@@ -26,7 +26,7 @@ namespace Prowl.OrigamiUI;
 public sealed class DropdownBuilder<T>
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly IReadOnlyList<T> _items;
     private readonly T _value;
@@ -56,11 +56,11 @@ public sealed class DropdownBuilder<T>
     private string? _prefixLabel;
     private bool _hideChevron;
 
-    internal DropdownBuilder(Paper paper, string id, T value, Action<T> setter,
+    internal DropdownBuilder(Paper paper, PaperId id, T value, Action<T> setter,
         IReadOnlyList<T> items, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _items = items ?? throw new ArgumentNullException(nameof(items));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));

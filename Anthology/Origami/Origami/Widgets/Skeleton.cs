@@ -35,7 +35,7 @@ public enum SkeletonShape
 public sealed class SkeletonBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     private SkeletonShape _shape = SkeletonShape.Rect;
@@ -47,7 +47,7 @@ public sealed class SkeletonBuilder
     private Color? _baseColorOverride;
     private Color? _shimmerColorOverride;
 
-    internal SkeletonBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal SkeletonBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

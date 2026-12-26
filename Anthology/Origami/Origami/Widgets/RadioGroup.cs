@@ -32,7 +32,7 @@ public enum RadioGroupOrientation
 public sealed class RadioGroupBuilder<T>
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly IReadOnlyList<T> _items;
     private readonly T _value;
@@ -51,11 +51,11 @@ public sealed class RadioGroupBuilder<T>
     private string? _helperText;
     private float _gap = 4f;
 
-    internal RadioGroupBuilder(Paper paper, string id, T value, Action<T> setter,
+    internal RadioGroupBuilder(Paper paper, PaperId id, T value, Action<T> setter,
         IReadOnlyList<T> items, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _items = items ?? throw new ArgumentNullException(nameof(items));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));

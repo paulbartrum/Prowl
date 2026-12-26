@@ -35,7 +35,7 @@ public enum ProgressSize
 public sealed class ProgressBarBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     private float _value;
@@ -61,7 +61,7 @@ public sealed class ProgressBarBuilder
     private Color? _trackColorOverride;
     private Color? _fillColorOverride;
 
-    internal ProgressBarBuilder(Paper paper, string id, float value, OrigamiTheme theme)
+    internal ProgressBarBuilder(Paper paper, PaperId id, float value, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

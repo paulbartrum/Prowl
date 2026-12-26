@@ -17,12 +17,12 @@ namespace Prowl.OrigamiUI;
 /// <summary>
 /// Fluent builder for an image diff slider widget. Two images are overlaid with a
 /// draggable vertical split bar so the user can scrub between them.
-/// Construct via <see cref="Origami.ImageDiff(Paper, string, object, object)"/>.
+/// Construct via <see cref="Origami.ImageDiff(Paper, PaperId, object, object)"/>.
 /// </summary>
 public sealed class ImageDiffBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly object _imageA;
     private readonly object _imageB;
@@ -34,7 +34,7 @@ public sealed class ImageDiffBuilder
     private float _handleSize = 26f;
     private float _edgePad = 16f;
 
-    internal ImageDiffBuilder(Paper paper, string id, object imageA, object imageB, OrigamiTheme theme)
+    internal ImageDiffBuilder(Paper paper, PaperId id, object imageA, object imageB, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

@@ -20,7 +20,7 @@ namespace Prowl.OrigamiUI;
 public sealed class IconToolbarBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly int _selected;
     private readonly Action<int> _setter;
@@ -31,10 +31,10 @@ public sealed class IconToolbarBuilder
     private bool _center;
     private float _button = 30f;
 
-    internal IconToolbarBuilder(Paper paper, string id, int selected, Action<int> setter, OrigamiTheme theme)
+    internal IconToolbarBuilder(Paper paper, PaperId id, int selected, Action<int> setter, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _selected = selected;

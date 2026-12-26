@@ -12,15 +12,15 @@ namespace Prowl.OrigamiUI;
 public sealed class CodeEditorBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly CodeEditor _editor;
     private UnitValue _width = UnitValue.Stretch();
     private UnitValue _height = UnitValue.Stretch();
 
-    internal CodeEditorBuilder(Paper paper, string id, CodeEditor editor)
+    internal CodeEditorBuilder(Paper paper, PaperId id, CodeEditor editor)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     }
 

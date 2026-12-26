@@ -14,7 +14,7 @@ namespace Prowl.OrigamiUI;
 /// <summary>
 /// Fluent builder for an accordion: a stack of collapsible sections where opening one collapses
 /// the others (single-open). Each section is an Origami <see cref="FoldoutBuilder"/> under the hood.
-/// Construct via <see cref="Origami.Accordion(Paper, string)"/>, add sections, then call <see cref="Show"/>.
+/// Construct via <see cref="Origami.Accordion(Paper, PaperId)"/>, add sections, then call <see cref="Show"/>.
 /// </summary>
 /// <remarks>The open section is tracked per-instance in element storage, so the caller holds no
 /// state. Pass <see cref="AllowAllClosed"/> = false to keep exactly one section open at all times.</remarks>
@@ -29,17 +29,17 @@ public sealed class AccordionBuilder
     }
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly List<SectionDef> _sections = [];
     private float _spacing = 7f;
     private string? _defaultOpen;
     private bool _allowAllClosed = true;
 
-    internal AccordionBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal AccordionBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }
 
@@ -68,7 +68,7 @@ public sealed class AccordionBuilder
         if (_sections.Count == 0) return;
 
         ElementHandle parentH = _paper.CurrentParent;
-        string key = $"{_id}_open";
+        string key = (_id + "_open").Name;
         string openId = _paper.GetElementStorage(parentH, key, _defaultOpen ?? "");
 
         using (_paper.Column(_id).Width(UnitValue.Stretch()).Height(UnitValue.Auto).Gap(_spacing).Enter())

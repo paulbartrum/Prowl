@@ -26,7 +26,7 @@ public enum BubbleTailDirection { Left, Right, Top, Bottom }
 public sealed class ChatBubbleBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly Action<Paper> _content;
 
@@ -53,7 +53,7 @@ public sealed class ChatBubbleBuilder
     private float _tailSize = 8f;
     private bool _showTail = true;
 
-    internal ChatBubbleBuilder(Paper paper, string id, Action<Paper> content, OrigamiTheme theme)
+    internal ChatBubbleBuilder(Paper paper, PaperId id, Action<Paper> content, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

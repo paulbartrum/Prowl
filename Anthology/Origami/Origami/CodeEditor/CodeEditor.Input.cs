@@ -54,7 +54,7 @@ public sealed partial class CodeEditor
     public void Focus() => _wantFocus = true;
 
     /// <summary>Builds the editor element for this frame. Called by <see cref="CodeEditorBuilder.Show"/>.</summary>
-    internal void Build(Paper paper, string id, UnitValue width, UnitValue height)
+    internal void Build(Paper paper, PaperId id, UnitValue width, UnitValue height)
     {
         _paper = paper;
         _frameDelta = paper.DeltaTime;

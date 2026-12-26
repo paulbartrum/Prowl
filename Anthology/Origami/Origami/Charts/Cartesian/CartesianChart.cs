@@ -77,7 +77,7 @@ public sealed class CartesianChart<T> : ChartCore<CartesianChart<T>, T>
         public float L, T, R, B;
     }
 
-    internal CartesianChart(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<T>? data)
+    internal CartesianChart(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<T>? data)
         : base(paper, id, theme, data) { }
 
     public LineModule<T> AddLineChart() => Add(new LineModule<T>(this));

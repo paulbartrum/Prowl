@@ -114,7 +114,7 @@ internal static class DropdownInternal
     /// stays interactive above it. Clicking the backdrop closes the dropdown; events are
     /// stopped from propagating so scrolls / clicks behind don't leak.
     /// </summary>
-    internal static void RenderBackdrop(Paper paper, string id, ElementHandle trigHandle, bool dim)
+    internal static void RenderBackdrop(Paper paper, PaperId id, ElementHandle trigHandle, bool dim)
     {
         Origami.PopupDrawn = true;
         ElementHandle capturedTrig = trigHandle;
@@ -139,7 +139,7 @@ internal static class DropdownInternal
     internal sealed class PopoverParams<T>
     {
         public Paper Paper = null!;
-        public string Id = null!;
+        public PaperId Id;
         public OrigamiTheme Theme = null!;
         public OrigamiVariant Variant;
         public System.Collections.Generic.IReadOnlyList<T> Items = null!;

@@ -26,7 +26,7 @@ namespace Prowl.OrigamiUI;
 public sealed class FoldoutBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly string _label;
     private readonly OrigamiTheme _theme;
 
@@ -44,10 +44,10 @@ public sealed class FoldoutBuilder
     private bool _bodyOutlined;
     private float? _roundingOverride;
 
-    internal FoldoutBuilder(Paper paper, string id, string label, OrigamiTheme theme)
+    internal FoldoutBuilder(Paper paper, PaperId id, string label, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _label = label ?? string.Empty;
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }

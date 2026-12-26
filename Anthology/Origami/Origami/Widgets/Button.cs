@@ -65,7 +65,7 @@ public readonly struct ButtonContext
 public sealed class ButtonBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private string _label;
     private Action? _onClick;
@@ -103,10 +103,10 @@ public sealed class ButtonBuilder
     /// <summary>If non-null, the builder writes the button's ElementHandle here on Show().</summary>
     private Action<ElementHandle>? _handleSink;
 
-    internal ButtonBuilder(Paper paper, string id, string label, Action? onClick, OrigamiTheme theme)
+    internal ButtonBuilder(Paper paper, PaperId id, string label, Action? onClick, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _label = label ?? string.Empty;
         _onClick = onClick;
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));

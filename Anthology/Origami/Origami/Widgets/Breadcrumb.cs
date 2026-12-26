@@ -63,13 +63,13 @@ public sealed class BreadcrumbItem
 
 /// <summary>
 /// Fluent builder for a breadcrumb navigation trail. Construct via
-/// <see cref="Origami.Breadcrumb(Paper, string, IReadOnlyList{BreadcrumbItem}, Action{BreadcrumbItem})"/>
+/// <see cref="Origami.Breadcrumb(Paper, PaperId, IReadOnlyList{BreadcrumbItem}, Action{BreadcrumbItem})"/>
 /// and call <see cref="Show"/> to render.
 /// </summary>
 public sealed class BreadcrumbBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly IReadOnlyList<BreadcrumbItem> _items;
     private readonly Action<BreadcrumbItem> _onClick;
@@ -84,7 +84,7 @@ public sealed class BreadcrumbBuilder
     private int? _activeIndex;
     private OrigamiVariant _variant = OrigamiVariant.Default;
 
-    internal BreadcrumbBuilder(Paper paper, string id, IReadOnlyList<BreadcrumbItem> items,
+    internal BreadcrumbBuilder(Paper paper, PaperId id, IReadOnlyList<BreadcrumbItem> items,
         Action<BreadcrumbItem> onClick, OrigamiTheme theme)
     {
         _paper = paper;

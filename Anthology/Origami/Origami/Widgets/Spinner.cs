@@ -56,7 +56,7 @@ public enum SpinnerSize
 public sealed class SpinnerBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     private SpinnerStyle _style = SpinnerStyle.Arc;
@@ -67,7 +67,7 @@ public sealed class SpinnerBuilder
     private string? _label;
     private float _speed = 1f;
 
-    internal SpinnerBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal SpinnerBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

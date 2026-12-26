@@ -37,7 +37,22 @@ using (paper.Column("List").Enter())
 }
 ```
 
-`paper.PushID(string id)` / `PushID(int id)` / `PopID()` push/pop an additional
+`Box`, `Row`, `Column`, `Grid`, `Overlay` and `PushID` also take a `PaperId`, which
+an interpolated string converts to without allocating once the same name has been
+used recently:
+
+```csharp
+ElementBuilder Card(PaperId id) => paper.Column($"{id}_card");
+
+for (int i = 0; i < items.Count; i++)
+    Card($"item_{i}");
+```
+
+A `PaperId` stands on its own: `intID` and `lineID` are not part of it, so it has to
+differ from the other `PaperId`s under the same parent, even those on other lines.
+That includes interpolated strings passed straight to `Box`.
+
+`paper.PushID(PaperId id)` / `PushID(string id)` / `PushID(int id)` / `PopID()` push/pop an additional
 salt onto the ID stack for the current scope — useful when building a reusable
 component function that's called multiple times per frame and you don't want to
 thread an explicit `intID` through every child element inside it.

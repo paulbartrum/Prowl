@@ -32,7 +32,7 @@ public enum DatePickerMode
 public sealed class DatePickerBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly DateTime _value;
     private readonly Action<DateTime> _setter;
@@ -55,7 +55,7 @@ public sealed class DatePickerBuilder
     private bool _inline;
     private float _inlineWidth = 240f;
 
-    internal DatePickerBuilder(Paper paper, string id, DateTime value, Action<DateTime> setter, OrigamiTheme theme)
+    internal DatePickerBuilder(Paper paper, PaperId id, DateTime value, Action<DateTime> setter, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;
@@ -119,7 +119,7 @@ public sealed class DatePickerBuilder
         {
             DateTime value = _value;
             Action<DateTime> setter = _setter;
-            string id = _id;
+            PaperId id = _id;
             DatePickerMode mode = _mode;
             bool use24 = _use24Hour;
             Func<DateTime, bool>? disabled = _disabledDate;
@@ -290,7 +290,7 @@ public static class DatePicker
     /// and <paramref name="today"/> are day-of-month numbers that highlight only while the view
     /// is on <paramref name="month"/>. <paramref name="onPick"/> receives the clicked day.
     /// </summary>
-    public static void Calendar(Paper paper, string id, DateTime month,
+    public static void Calendar(Paper paper, PaperId id, DateTime month,
         int? selectedDay = null, Action<int>? onPick = null,
         int? today = null, float width = 260f)
     {
@@ -309,7 +309,7 @@ public static class DatePicker
             .Padding(11)
             .Enter())
         {
-            int code = paper.GetRootStorage<int>($"{id}_cm");
+            int code = paper.GetRootStorage<int>((id + "_cm").Name);
             if (code <= 0) code = baseCode;
             int viewYear = code / 12;
             int viewMonth = code % 12 + 1;
@@ -317,8 +317,8 @@ public static class DatePicker
             int captured = code;
 
             OrigamiCalendar.DrawBody(paper, id, font, theme, width - 22f, viewYear, viewMonth,
-                onPrev: () => paper.SetRootStorage($"{id}_cm", captured - 1),
-                onNext: () => paper.SetRootStorage($"{id}_cm", captured + 1),
+                onPrev: () => paper.SetRootStorage((id + "_cm").Name, captured - 1),
+                onNext: () => paper.SetRootStorage((id + "_cm").Name, captured + 1),
                 onTitle: null,
                 stateOf: date => new CalDayFlags
                 {
@@ -364,7 +364,7 @@ internal static class OrigamiCalendar
     private const float Gap = 2f;
     private static float DayRound => Origami.Current.Metrics.Rounding;
 
-    public static void DrawBody(Paper paper, string id, Scribe.FontFile font, OrigamiTheme theme,
+    public static void DrawBody(Paper paper, PaperId id, Scribe.FontFile font, OrigamiTheme theme,
         float contentWidth, int viewYear, int viewMonth,
         Action? onPrev, Action? onNext, Action? onTitle,
         Func<DateTime, CalDayFlags> stateOf,
@@ -428,7 +428,7 @@ internal static class OrigamiCalendar
                         {
                             int idx = r * 7 + c;
                             DateTime date = first.AddDays(idx - firstDow);
-                            string cid = $"{id}_d{r}_{c}";
+                            PaperId cid = $"{id}_d{r}_{c}";
                             bool inMonth = date.Month == viewMonth && date.Year == viewYear;
 
                             // Leading / trailing days from adjacent months — dimmed, inert.
@@ -474,7 +474,7 @@ internal static class OrigamiCalendar
 
     // ── Vector glyphs (icon font ships empty) ────────────────────
 
-    private static void Chevron(Paper paper, string id, bool left, float size, Color color, Action? onClick)
+    private static void Chevron(Paper paper, PaperId id, bool left, float size, Color color, Action? onClick)
     {
         ElementBuilder b = paper.Box(id).Width(size).Height(size).Rounded(DayRound);
         if (onClick != null) b.Hovered.BackgroundColor(Origami.Current.Hover).End().OnClick(_ => onClick());
@@ -556,7 +556,7 @@ internal static class OrigamiCalendar
 
 internal sealed class DatePickerModal : IModal
 {
-    private readonly string _id;
+    private readonly PaperId _id;
     private System.DateTime _value;
     private readonly Action<System.DateTime> _setter;
     private readonly DatePickerMode _mode;
@@ -581,7 +581,7 @@ internal sealed class DatePickerModal : IModal
     public bool CloseOnBackdrop => true;
     public bool CloseOnEscape => true;
 
-    public DatePickerModal(string id, System.DateTime value, Action<System.DateTime> setter,
+    public DatePickerModal(PaperId id, System.DateTime value, Action<System.DateTime> setter,
         DatePickerMode mode, bool use24Hour, Func<System.DateTime, bool>? disabledDate,
         System.DateTime? rangeEnd, Action<System.DateTime>? rangeEndSetter,
         float anchorX, float anchorY)

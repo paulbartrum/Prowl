@@ -17,7 +17,7 @@ namespace Prowl.OrigamiUI;
 
 /// <summary>
 /// Fluent builder for an Origami multi-select dropdown. Construct via
-/// <see cref="Origami.MultiDropdown{T}(Paper,string,IEnumerable{T},Action{IReadOnlyList{T}},IReadOnlyList{T})"/>.
+/// <see cref="Origami.MultiDropdown{T}(Paper,PaperId,IEnumerable{T},Action{IReadOnlyList{T}},IReadOnlyList{T})"/>.
 /// </summary>
 /// <remarks>
 /// <para>Each row carries a checkbox; clicking toggles inclusion in the selection set
@@ -28,7 +28,7 @@ namespace Prowl.OrigamiUI;
 public sealed class MultiDropdownBuilder<T>
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly IReadOnlyList<T> _items;
     private readonly HashSet<T> _selected;
@@ -57,12 +57,12 @@ public sealed class MultiDropdownBuilder<T>
     private int _summaryItemLimit = 2;
     private string _summaryFormat = "{0} selected";
 
-    internal MultiDropdownBuilder(Paper paper, string id, IEnumerable<T> selected,
+    internal MultiDropdownBuilder(Paper paper, PaperId id, IEnumerable<T> selected,
         Action<IReadOnlyList<T>> setter, IReadOnlyList<T> items, OrigamiTheme theme,
         IEqualityComparer<T>? comparer = null)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _items = items ?? throw new ArgumentNullException(nameof(items));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
@@ -242,7 +242,7 @@ public sealed class MultiDropdownBuilder<T>
     }
 
     // A removable selection chip inside the trigger (prototype .w2chip: accent-tint fill + rim + x).
-    private void MultiChip(string id, string label, Action onRemove)
+    private void MultiChip(PaperId id, string label, Action onRemove)
     {
         Scribe.FontFile? font = _theme.Font;
         Color bg = _theme.Selected;   // acc-dim (0.16)

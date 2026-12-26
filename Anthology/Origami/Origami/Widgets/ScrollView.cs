@@ -47,16 +47,16 @@ public sealed class ScrollViewBuilder
     // ── Pending programmatic scroll requests ──────────────────────────────
     // Static so callers can request a scroll without holding a builder.
     // Cleared once consumed by the matching ScrollView render.
-    internal static readonly Dictionary<string, Float2> s_pendingScrollTo = [];
+    internal static readonly Dictionary<PaperId, Float2> s_pendingScrollTo = [];
 
     // Delta-based scroll nudges (added to current scroll, consumed each frame)
-    internal static readonly Dictionary<string, Float2> s_pendingScrollBy = [];
+    internal static readonly Dictionary<PaperId, Float2> s_pendingScrollBy = [];
 
     // Spans of content (top, bottom) to bring into view, keyed by scroll view id.
-    internal static readonly Dictionary<string, Float2> s_pendingReveal = [];
+    internal static readonly Dictionary<PaperId, Float2> s_pendingReveal = [];
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly float _width;
     private readonly float _height;
     private readonly OrigamiTheme _theme;
@@ -73,10 +73,10 @@ public sealed class ScrollViewBuilder
     private bool _overlayScrollbars = true;
     private bool _autoHideScrollbars = true;
 
-    internal ScrollViewBuilder(Paper paper, string id, float width, float height, OrigamiTheme theme)
+    internal ScrollViewBuilder(Paper paper, PaperId id, float width, float height, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _width = width;
         _height = height;
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
@@ -366,7 +366,7 @@ public sealed class ScrollViewBuilder
             {
                 ElementHandle capturedOuter2 = outerHandle;
                 float capturedHeight = _height;
-                string capturedId = _id;
+                PaperId capturedId = _id;
                 outer.OnPostLayout((handle, rect) =>
                 {
                     float top = (float)rect.Min.Y;

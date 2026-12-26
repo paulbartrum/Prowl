@@ -55,7 +55,7 @@ public sealed class FlameGraphChart<T> : ChartCore<FlameGraphChart<T>, T>
     private const float MinLabelHeight = 12f;
     private const float CornerRadius = 2f;
 
-    internal FlameGraphChart(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<T>? data)
+    internal FlameGraphChart(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<T>? data)
         : base(paper, id, theme, data) { }
 
     public FlameGraphChart<T> Name(Func<T, string> selector) { _nameSelector = selector; return this; }

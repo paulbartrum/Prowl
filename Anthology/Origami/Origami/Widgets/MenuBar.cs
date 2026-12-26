@@ -15,7 +15,7 @@ namespace Prowl.OrigamiUI;
 /// Fluent builder for an Origami menu bar: a horizontal strip of top-level menu buttons
 /// (File, Edit, …), each opening a dropdown built with the <see cref="ContextBuilder"/> API
 /// (so items, submenus, icons, shortcuts, separators and toggles all work). Construct via
-/// <see cref="Origami.MenuBar(Paper, string)"/>, add menus with <see cref="Menu"/>, then call
+/// <see cref="Origami.MenuBar(Paper, PaperId)"/>, add menus with <see cref="Menu"/>, then call
 /// <see cref="Show"/>.
 /// </summary>
 /// <remarks>
@@ -40,16 +40,16 @@ public sealed class MenuBarBuilder
     private const int MaxMenus = 32;
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly List<(string Label, Action<ContextBuilder> Build)> _menus = [];
     private float _height = 32f;
     private bool _background = true;
 
-    internal MenuBarBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal MenuBarBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }
 
@@ -76,8 +76,8 @@ public sealed class MenuBarBuilder
 
         // State lives on the parent element, keyed by this bar's id (so sibling bars don't collide).
         ElementHandle parentH = _paper.CurrentParent;
-        State state = _paper.GetElementStorage<State>(parentH, $"{_id}_st", null!) ?? new State();
-        _paper.SetElementStorage(parentH, $"{_id}_st", state);
+        State state = _paper.GetElementStorage<State>(parentH, (_id + "_st").Name, null!) ?? new State();
+        _paper.SetElementStorage(parentH, (_id + "_st").Name, state);
 
         bool open = state.Open >= 0 && state.Open < _menus.Count;
 

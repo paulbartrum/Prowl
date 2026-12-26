@@ -31,7 +31,7 @@ public enum ButtonGroupStyle
 public sealed class ButtonGroupBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly int _selectedIndex;
     private readonly Action<int> _setter;
@@ -49,10 +49,10 @@ public sealed class ButtonGroupBuilder
 
     // Prototype glass-in surface (rgba(8,6,14,0.6)) — the recessed track / segment well.
 
-    internal ButtonGroupBuilder(Paper paper, string id, int selectedIndex, Action<int> setter, OrigamiTheme theme)
+    internal ButtonGroupBuilder(Paper paper, PaperId id, int selectedIndex, Action<int> setter, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _selectedIndex = selectedIndex;
@@ -328,7 +328,7 @@ public sealed class ButtonGroupBuilder
     {
         Color ttBg = _theme.Neutral.C500;
         Color ttFg = _theme.Ink.C500;
-        string ttId = $"{_id}_seg_tt_{segHandle.Data.ID}";
+        PaperId ttId = $"{_id}_seg_tt_{segHandle.Data.ID}";
 
         using (_paper.Box(ttId)
             .PositionType(PositionType.SelfDirected)
@@ -340,7 +340,7 @@ public sealed class ButtonGroupBuilder
             .Enter())
         {
             bool wantTooltip = _paper.IsElementHovered(segHandle.Data.ID);
-            float ttAnim = _paper.AnimateBool(wantTooltip, 0.16f, id: ttId);
+            float ttAnim = _paper.AnimateBool(wantTooltip, 0.16f, id: ttId.Name);
             if (ttAnim < 0.01f) return;
 
             _paper.Draw((canvas, _) =>

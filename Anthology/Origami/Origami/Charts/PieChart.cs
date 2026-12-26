@@ -49,7 +49,7 @@ public sealed class PieChart<T> : ChartCore<PieChart<T>, T>
     private const float HighlightWidth = 1.5f;
     private const double MinLabelFraction = 0.02d;
 
-    internal PieChart(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<T>? data)
+    internal PieChart(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<T>? data)
         : base(paper, id, theme, data) { }
 
     public PieChart<T> Name(Func<T, string> selector) { _nameSelector = selector; return this; }

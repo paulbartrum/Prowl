@@ -46,7 +46,7 @@ public sealed class ColorPalette
 public sealed class ColorFieldBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly Color _value;
     private readonly Action<Color> _setter;
     private readonly OrigamiTheme _theme;
@@ -58,7 +58,7 @@ public sealed class ColorFieldBuilder
     private float _height = 32f;
     private ColorPalette? _palette;
 
-    internal ColorFieldBuilder(Paper paper, string id, Color value, Action<Color> setter, OrigamiTheme theme)
+    internal ColorFieldBuilder(Paper paper, PaperId id, Color value, Action<Color> setter, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;
@@ -124,7 +124,7 @@ public sealed class ColorFieldBuilder
         {
             Color value = _value;
             Action<Color> setter = _setter;
-            string id = _id;
+            PaperId id = _id;
             bool showAlpha = _showAlpha;
             bool hdr = _hdr;
             ColorPalette? palette = _palette;
@@ -433,7 +433,7 @@ public sealed class ColorFieldBuilder
 
     // ── Channel Numeric Helper ───────────────────────────────────
 
-    private void ChannelNumeric(string label, string id, int value, int min, int max, Action<int> onChange,
+    private void ChannelNumeric(string label, PaperId id, int value, int min, int max, Action<int> onChange,
         SysColor? color = null)
     {
         Origami.NumericField<int>(_paper, id, value, v => onChange(Math.Clamp(v, min, max)))
@@ -615,7 +615,7 @@ public sealed class ColorFieldBuilder
 /// </summary>
 internal sealed class ColorPickerModal : IModal
 {
-    private readonly string _id;
+    private readonly PaperId _id;
     private Color _value;
     private readonly Action<Color> _setter;
     private readonly bool _showAlpha;
@@ -627,7 +627,7 @@ internal sealed class ColorPickerModal : IModal
     public bool CloseOnBackdrop => true;
     public bool CloseOnEscape => true;
 
-    public ColorPickerModal(string id, Color value, Action<Color> setter, bool showAlpha, bool hdr, ColorPalette? palette, float anchorX, float anchorY)
+    public ColorPickerModal(PaperId id, Color value, Action<Color> setter, bool showAlpha, bool hdr, ColorPalette? palette, float anchorX, float anchorY)
     {
         _id = id;
         _value = value;

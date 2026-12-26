@@ -83,12 +83,12 @@ public sealed class TableRow
 /// <summary>
 /// Fluent builder for a data table. Declare columns with <see cref="Column"/>, add rows with
 /// <see cref="Row"/>, then call <see cref="Show"/>. Construct via
-/// <see cref="Origami.Table(Paper, string, int, Action{int})"/>.
+/// <see cref="Origami.Table(Paper, PaperId, int, Action{int})"/>.
 /// </summary>
 public sealed class TableBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly int _selected;
     private readonly Action<int>? _onSelect;
@@ -128,7 +128,7 @@ public sealed class TableBuilder
 
     private float _rowHeight = 30f;
 
-    internal TableBuilder(Paper paper, string id, int selected, Action<int>? onSelect, OrigamiTheme theme)
+    internal TableBuilder(Paper paper, PaperId id, int selected, Action<int>? onSelect, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

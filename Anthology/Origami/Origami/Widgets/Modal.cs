@@ -68,7 +68,7 @@ public interface IModal
     /// what lets the modal system as a whole support embedding — a floating modal and an embedded
     /// one share one render path. Default: not embeddable; embeddable modals override it.
     /// </summary>
-    void DrawEmbedded(Paper paper, string id)
+    void DrawEmbedded(Paper paper, PaperId id)
         => throw new NotSupportedException($"{GetType().Name} does not support embedding.");
 }
 
@@ -183,7 +183,7 @@ public sealed class DialogModal : IModal
     /// overlay layer) — the embedded half of the shared render path. Use for anatomy previews /
     /// embedding a dialog inside a panel.
     /// </summary>
-    public void DrawEmbedded(Paper paper, string id)
+    public void DrawEmbedded(Paper paper, PaperId id)
     {
         if (Origami.Current.Font == null) return;
         ElementBuilder container = paper.Column(id)
@@ -196,7 +196,7 @@ public sealed class DialogModal : IModal
             DrawInner(paper, id, embedded: true, onClose: null);
     }
 
-    private void DrawInner(Paper paper, string idp, bool embedded, Action? onClose)
+    private void DrawInner(Paper paper, PaperId idp, bool embedded, Action? onClose)
     {
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
@@ -417,7 +417,7 @@ public static class Modal
     /// Render any embeddable modal INLINE in the current layout flow (no stack, no backdrop) — the
     /// same content it would draw when floating. Throws if the modal doesn't support embedding.
     /// </summary>
-    public static void DrawEmbedded(Paper paper, string id, IModal modal) => modal.DrawEmbedded(paper, id);
+    public static void DrawEmbedded(Paper paper, PaperId id, IModal modal) => modal.DrawEmbedded(paper, id);
 
     // ── Convenience shortcuts ────────────────────────────────
 
@@ -679,7 +679,7 @@ public sealed class ModalBuilder
     public void Show() => Modal.Push(Build());
 
     /// <summary>Render the configured modal's window chrome inline (embedded, no overlay/backdrop).</summary>
-    public void ShowEmbedded(Paper paper, string id, float? width = null)
+    public void ShowEmbedded(Paper paper, PaperId id, float? width = null)
     {
         DialogModal m = Build();
         m.EmbeddedWidth = width;

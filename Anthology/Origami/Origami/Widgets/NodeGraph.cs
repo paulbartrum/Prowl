@@ -425,7 +425,7 @@ public sealed class NodeGraphBuilder
     private enum DragMode { None, MoveNodes, Marquee, Connect, MoveGroup, ResizeGroup, MovePoint, MoveSticky, ResizeSticky }
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     private float _width = 480f, _height = 320f;
@@ -469,10 +469,10 @@ public sealed class NodeGraphBuilder
     private Action<GraphNode>? _onToggleCollapsed;
     private Action<GraphConnection>? _onDisconnect;
 
-    internal NodeGraphBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal NodeGraphBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }
 
@@ -619,11 +619,11 @@ public sealed class NodeGraphBuilder
     private readonly struct IdScope : IDisposable
     {
         private readonly Paper _paper;
-        public IdScope(Paper paper, string id) { _paper = paper; paper.PushID(id); }
+        public IdScope(Paper paper, PaperId id) { _paper = paper; paper.PushID(id); }
         public void Dispose() => _paper.PopID();
     }
 
-    private IdScope Scope(string id) => new(_paper, id);
+    private IdScope Scope(PaperId id) => new(_paper, id);
 
     // A separator no id can contain, so "a"+"bc" and "ab"+"c" stay different wires.
     private static string EdgeKey(GraphConnection c)
@@ -1291,7 +1291,7 @@ public sealed class NodeGraphBuilder
     }
 
     // A chip at the right of the header: a live value, a state, or a problem with the detail on hover.
-    private void DrawBadge(GraphBadge badge, string id, float headerH, Color accent, Color titleCol, FontFile? font)
+    private void DrawBadge(GraphBadge badge, PaperId id, float headerH, Color accent, Color titleCol, FontFile? font)
     {
         Color fill = badge.Color ?? accent;
 

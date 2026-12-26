@@ -140,7 +140,7 @@ public readonly struct TreeDropEvent
 public sealed class TreeBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     // Node data
@@ -209,10 +209,10 @@ public sealed class TreeBuilder
     // Empty state
     private string? _emptyMessage;
 
-    internal TreeBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal TreeBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }
 
@@ -1019,7 +1019,7 @@ public sealed class TreeBuilder
         // Label or rename field
         if (node.IsRenaming && _onRenamed != null)
         {
-            string renameKey = $"{_id}_rename_{node.Id}";
+            string renameKey = (_id + "_rename_" + node.Id).Name;
             string currentName = _paper.GetElementStorage(_paper.CurrentParent, renameKey, node.Label);
 
             Origami.TextField(_paper, "rename", currentName, v =>

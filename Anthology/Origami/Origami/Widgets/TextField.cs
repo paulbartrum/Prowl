@@ -27,7 +27,7 @@ namespace Prowl.OrigamiUI;
 public sealed class TextFieldBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly string _value;
     private readonly Action<string> _setter;
@@ -88,10 +88,10 @@ public sealed class TextFieldBuilder
     private const string KeyForcePending = "force_pending";
     private const string KeyForceValue = "force_value";
 
-    internal TextFieldBuilder(Paper paper, string id, string value, Action<string> setter, OrigamiTheme theme)
+    internal TextFieldBuilder(Paper paper, PaperId id, string value, Action<string> setter, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _value = value ?? string.Empty;
@@ -571,7 +571,7 @@ public sealed class TextFieldBuilder
         return MathF.Ceiling(line * _paper.TextLineHeightScale * _multiLineRows + 12f);
     }
 
-    private void DrawIcon(string id, string glyph, Color color, float leftPad, float rightPad, Action? click, Prowl.Scribe.FontFile font)
+    private void DrawIcon(PaperId id, string glyph, Color color, float leftPad, float rightPad, Action? click, Prowl.Scribe.FontFile font)
     {
         ElementBuilder box = _paper.Box(id)
             .Width(16).Height(_height)
@@ -592,7 +592,7 @@ public sealed class TextFieldBuilder
         }
     }
 
-    private void DrawObjIcon(string id, IOrigamiIcon? icon, Color color, float leftPad, float rightPad, Action? click)
+    private void DrawObjIcon(PaperId id, IOrigamiIcon? icon, Color color, float leftPad, float rightPad, Action? click)
     {
         ElementBuilder box = _paper.Box(id).Width(16).Height(_height).Margin(leftPad, rightPad, 0, 0)
             .Icon(_paper, icon, color, size: 15f);
@@ -602,7 +602,7 @@ public sealed class TextFieldBuilder
     }
 
     // Vector search magnifier / clear-X (the icon font ships empty glyphs).
-    private void DrawVecIcon(string id, string kind, Color color, float leftPad, float rightPad, Action? click, float fieldH)
+    private void DrawVecIcon(PaperId id, string kind, Color color, float leftPad, float rightPad, Action? click, float fieldH)
     {
         ElementBuilder box = _paper.Box(id).Width(16).Height(fieldH).Margin(leftPad, rightPad, 0, 0);
         if (click != null) box.OnClick(_ => click()).Cursor(PaperCursor.Pointer);

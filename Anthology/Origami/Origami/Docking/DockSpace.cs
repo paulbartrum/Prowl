@@ -621,7 +621,7 @@ public class DockSpace
         fw.Position = new Float2(x, y);
     }
 
-    private static void ResizeHandle(Paper paper, string id, FloatingWindow fw,
+    private static void ResizeHandle(Paper paper, PaperId id, FloatingWindow fw,
                                float x, float y, float w, float h,
                                bool right, bool bottom, bool left, bool top)
     {
@@ -847,7 +847,7 @@ public class DockSpace
         DrawDropPreview(paper, m);
     }
 
-    private static void Ind(Paper paper, string id, float x, float y, float s, Color bg, Color bd, IOrigamiIcon? icon, FontFile? font)
+    private static void Ind(Paper paper, PaperId id, float x, float y, float s, Color bg, Color bd, IOrigamiIcon? icon, FontFile? font)
     {
         Color inkNearWhite = Origami.Current.Ink.C500;
         var iconCol = Color.FromArgb(230, inkNearWhite.R, inkNearWhite.G, inkNearWhite.B);

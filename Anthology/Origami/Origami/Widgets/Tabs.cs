@@ -32,7 +32,7 @@ public enum TabsStyle
 public sealed class TabsBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly int _selectedIndex;
     private readonly Action<int> _onSelect;
@@ -47,10 +47,10 @@ public sealed class TabsBuilder
 
     private readonly List<TabItem> _items = [];
 
-    internal TabsBuilder(Paper paper, string id, int selectedIndex, Action<int> onSelect, OrigamiTheme theme)
+    internal TabsBuilder(Paper paper, PaperId id, int selectedIndex, Action<int> onSelect, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _onSelect = onSelect ?? throw new ArgumentNullException(nameof(onSelect));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _selectedIndex = selectedIndex;

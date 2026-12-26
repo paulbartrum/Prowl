@@ -181,14 +181,14 @@ public static class FileDialog
     private static bool IsSystemMount(string path)
         => !OperatingSystem.IsWindows() && s_systemMountRoots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal));
 
-    private static readonly Dictionary<string, EmbeddedState> s_embedded = [];
+    private static readonly Dictionary<PaperId, EmbeddedState> s_embedded = [];
 
     /// <summary>
     /// Draw a self-contained file browser inline at the current layout position (no modal
     /// stack, no backdrop). Maintains its own state keyed by <paramref name="id"/>, so it
     /// coexists with the overlay <see cref="Open"/> dialog.
     /// </summary>
-    public static void DrawEmbedded(Paper paper, string id, float width, float height,
+    public static void DrawEmbedded(Paper paper, PaperId id, float width, float height,
         string? startPath = null, FileDialogConfig? config = null)
     {
         if (!s_embedded.TryGetValue(id, out EmbeddedState? st))
@@ -216,7 +216,7 @@ public static class FileDialog
     /// centre-screen on <paramref name="layer"/> (the modal stack draws the backdrop); otherwise it
     /// renders in normal layout flow. Both paths are identical apart from that outer wrapper.
     /// </summary>
-    private static void RenderBrowser(Paper paper, string id, float width, float height,
+    private static void RenderBrowser(Paper paper, PaperId id, float width, float height,
         EmbeddedState st, FileDialogConfig? config, FileDialogMode mode,
         Action<string>? onChoose, Action? onClose, bool floating, int layer)
     {
@@ -347,7 +347,7 @@ public static class FileDialog
             : st.Entries.Where(e => e.Name.Contains(st.Search, StringComparison.OrdinalIgnoreCase)).ToList();
 
         // ── small reusable pieces ────────────────────────────────
-        void TbBtn(string bid, IconPainter painter, bool enabled, Action onClick, string? tooltip = null)
+        void TbBtn(PaperId bid, IconPainter painter, bool enabled, Action onClick, string? tooltip = null)
         {
             Color col = enabled ? ink.C400 : ink.C200;
             ElementBuilder b = paper.Box(bid).Width(30).Height(26).Rounded(m.Rounding)
@@ -360,7 +360,7 @@ public static class FileDialog
         }
 
         // Wrap a self-rendering control (TextField/Button) so it centers vertically in a taller row.
-        void VC(string wid, UnitValue w, float h, Action inner)
+        void VC(PaperId wid, UnitValue w, float h, Action inner)
         {
             using (paper.Row(wid).Width(w).Height(h).AlignItems(LayoutAlignment.Center).Enter())
                 inner();
@@ -384,7 +384,7 @@ public static class FileDialog
             using (paper.Row($"{id}_crumbs").Width(UnitValue.Stretch()).Height(ToolbarH)
                 .PaddingLeft(4).Gap(1).Clip().Enter())
             {
-                void Sep(string sid) => paper.Box(sid).Width(UnitValue.Auto).Height(ToolbarH).Padding(2, 0)
+                void Sep(PaperId sid) => paper.Box(sid).Width(UnitValue.Auto).Height(ToolbarH).Padding(2, 0)
                     .Text(">", font).TextColor(ink.C200).FontSize(m.FontSizeSmall - 1).Alignment(TextAlignment.MiddleCenter);
 
                 if (start > 0)
@@ -424,7 +424,7 @@ public static class FileDialog
 
         Color selection = OrigamiTheme.WithAlpha(theme.Primary.C500, 230);
 
-        void SideRow(string sid, IconPainter painter, Color iconCol, string label, string path)
+        void SideRow(PaperId sid, IconPainter painter, Color iconCol, string label, string path)
         {
             bool sel = st.Path.Equals(path, StringComparison.OrdinalIgnoreCase);
             ElementBuilder r = paper.Row(sid).Height(m.RowHeight)

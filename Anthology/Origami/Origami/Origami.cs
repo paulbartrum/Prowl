@@ -209,7 +209,7 @@ public static partial class Origami
     // ── Widget factories ─────────────────────────────────────────
 
     /// <summary>Begin building a foldout. Terminate with <c>.Body(...)</c> to render.</summary>
-    public static FoldoutBuilder Foldout(Paper paper, string id, string label)
+    public static FoldoutBuilder Foldout(Paper paper, PaperId id, string label)
         => new FoldoutBuilder(paper, id, label, Current);
 
     /// <summary>
@@ -217,7 +217,7 @@ public static partial class Origami
     /// <c>.Body(...)</c> to render. State (scroll offsets, content dims) is persisted in
     /// element storage on the outer box, keyed by <paramref name="id"/>.
     /// </summary>
-    public static ScrollViewBuilder ScrollView(Paper paper, string id, float width, float height)
+    public static ScrollViewBuilder ScrollView(Paper paper, PaperId id, float width, float height)
         => new ScrollViewBuilder(paper, id, width, height, Current);
 
     /// <summary>
@@ -226,17 +226,17 @@ public static partial class Origami
     /// </summary>
     /// <param name="scrollViewId">The id passed to <see cref="ScrollView"/>.</param>
     /// <param name="offset">Target offset in pixels — X for horizontal, Y for vertical.</param>
-    public static void ScrollTo(string scrollViewId, Prowl.Vector.Float2 offset)
+    public static void ScrollTo(PaperId scrollViewId, Prowl.Vector.Float2 offset)
     {
-        ArgumentNullException.ThrowIfNull(scrollViewId);
+        if (scrollViewId.IsDefault) throw new ArgumentNullException(nameof(scrollViewId));
         ScrollViewBuilder.s_pendingScrollTo[scrollViewId] = offset;
     }
 
     /// <summary>Programmatically scroll a scroll view by a delta in pixels on its next render, such as to bring an item into view.</summary>
-    public static void ScrollBy(string scrollViewId, Prowl.Vector.Float2 delta)
+    public static void ScrollBy(PaperId scrollViewId, Prowl.Vector.Float2 delta)
     {
-        ArgumentNullException.ThrowIfNull(scrollViewId);
-        Dictionary<string, Float2> pending = ScrollViewBuilder.s_pendingScrollBy;
+        if (scrollViewId.IsDefault) throw new ArgumentNullException(nameof(scrollViewId));
+        Dictionary<PaperId, Float2> pending = ScrollViewBuilder.s_pendingScrollBy;
         pending[scrollViewId] = pending.TryGetValue(scrollViewId, out Float2 existing) ? existing + delta : delta;
     }
 
@@ -244,9 +244,9 @@ public static partial class Origami
     /// Scroll a scroll view on its next render just far enough to show the content between
     /// <paramref name="top"/> and <paramref name="bottom"/>, measured from the top of its content.
     /// </summary>
-    public static void ScrollIntoView(string scrollViewId, float top, float bottom)
+    public static void ScrollIntoView(PaperId scrollViewId, float top, float bottom)
     {
-        ArgumentNullException.ThrowIfNull(scrollViewId);
+        if (scrollViewId.IsDefault) throw new ArgumentNullException(nameof(scrollViewId));
         ScrollViewBuilder.s_pendingReveal[scrollViewId] = new Prowl.Vector.Float2(top, bottom);
     }
 
@@ -258,14 +258,14 @@ public static partial class Origami
     /// is determined by <see cref="EqualityComparer{T}.Default"/>; override via
     /// <see cref="DropdownBuilder{T}.Comparer"/> if needed.
     /// </summary>
-    public static DropdownBuilder<T> Dropdown<T>(Paper paper, string id, T value, Action<T> setter,
+    public static DropdownBuilder<T> Dropdown<T>(Paper paper, PaperId id, T value, Action<T> setter,
         IReadOnlyList<T> items)
         => new DropdownBuilder<T>(paper, id, value, setter, items, Current);
 
     /// <summary>
     /// String-array convenience: pick from a fixed list, with the caller tracking the index.
     /// </summary>
-    public static DropdownBuilder<int> Dropdown(Paper paper, string id, int selectedIndex,
+    public static DropdownBuilder<int> Dropdown(Paper paper, PaperId id, int selectedIndex,
         Action<int> setter, IReadOnlyList<string> options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -278,7 +278,7 @@ public static partial class Origami
     /// <summary>
     /// Enum convenience for a single-value enum. Renders <see cref="Enum.GetNames{T}"/> as labels.
     /// </summary>
-    public static DropdownBuilder<TEnum> EnumDropdown<TEnum>(Paper paper, string id, TEnum value,
+    public static DropdownBuilder<TEnum> EnumDropdown<TEnum>(Paper paper, PaperId id, TEnum value,
         Action<TEnum> setter)
         where TEnum : struct, Enum
         => new DropdownBuilder<TEnum>(paper, id, value, setter, Enum.GetValues<TEnum>(), Current);
@@ -287,28 +287,28 @@ public static partial class Origami
     /// Begin building a multi-select dropdown. The selection set is passed in and a fresh list
     /// is delivered to <paramref name="setter"/> on every toggle.
     /// </summary>
-    public static MultiDropdownBuilder<T> MultiDropdown<T>(Paper paper, string id,
+    public static MultiDropdownBuilder<T> MultiDropdown<T>(Paper paper, PaperId id,
         IEnumerable<T> selected, Action<IReadOnlyList<T>> setter, IReadOnlyList<T> items)
         => new MultiDropdownBuilder<T>(paper, id, selected, setter, items, Current);
 
     // ── TextField factories ──────────────────────────────────────
 
     /// <summary>Begin building a single-line text field.</summary>
-    public static TextFieldBuilder TextField(Paper paper, string id, string value, Action<string> setter)
+    public static TextFieldBuilder TextField(Paper paper, PaperId id, string value, Action<string> setter)
         => new TextFieldBuilder(paper, id, value, setter, Current);
 
     /// <summary>Search field: leading magnifier glyph, default "Search..." placeholder, clear button.</summary>
-    public static TextFieldBuilder SearchField(Paper paper, string id, string value, Action<string> setter,
+    public static TextFieldBuilder SearchField(Paper paper, PaperId id, string value, Action<string> setter,
         string placeholder = "Search...")
         => new TextFieldBuilder(paper, id, value, setter, Current).Search(placeholder);
 
     /// <summary>Password field: masks the value, adds a show/hide eye toggle.</summary>
-    public static TextFieldBuilder PasswordField(Paper paper, string id, string value, Action<string> setter,
+    public static TextFieldBuilder PasswordField(Paper paper, PaperId id, string value, Action<string> setter,
         char maskChar = '●')
         => new TextFieldBuilder(paper, id, value, setter, Current).Password(maskChar);
 
     /// <summary>Multi-line text area sized to <paramref name="rows"/> rows.</summary>
-    public static TextFieldBuilder TextArea(Paper paper, string id, string value, Action<string> setter, int rows = 4)
+    public static TextFieldBuilder TextArea(Paper paper, PaperId id, string value, Action<string> setter, int rows = 4)
         => new TextFieldBuilder(paper, id, value, setter, Current).MultiLine(rows);
 
     /// <summary>
@@ -317,14 +317,14 @@ public static partial class Origami
     /// long, short, byte, sbyte, etc.). Culture-aware by default
     /// (<see cref="System.Globalization.CultureInfo.CurrentCulture"/>).
     /// </summary>
-    public static NumericFieldBuilder<T> NumericField<T>(Paper paper, string id, T value, Action<T> setter)
+    public static NumericFieldBuilder<T> NumericField<T>(Paper paper, PaperId id, T value, Action<T> setter)
         where T : struct, System.Numerics.INumber<T>
         => new NumericFieldBuilder<T>(paper, id, value, setter, Current);
 
     // ── Header / Separator factories ────────────────────────────
 
     /// <summary>Begin building a header or section divider. Chain style/variant modifiers, then call <see cref="HeaderBuilder.Show"/>.</summary>
-    public static HeaderBuilder Header(Paper paper, string id, string label)
+    public static HeaderBuilder Header(Paper paper, PaperId id, string label)
         => new HeaderBuilder(paper, id, label, Current);
 
     // ── Label factory ───────────────────────────────────────────
@@ -333,7 +333,7 @@ public static partial class Origami
     /// Begin building a label. Chain variant/size/decoration modifiers and call
     /// <see cref="LabelBuilder.Show"/> to render.
     /// </summary>
-    public static LabelBuilder Label(Paper paper, string id, string text)
+    public static LabelBuilder Label(Paper paper, PaperId id, string text)
         => new LabelBuilder(paper, id, text, Current);
 
     // ── Loading widgets ─────────────────────────────────────────
@@ -343,7 +343,7 @@ public static partial class Origami
     /// determinate mode, or chain <see cref="ProgressBarBuilder.Indeterminate"/> for
     /// a sliding-band loading state.
     /// </summary>
-    public static ProgressBarBuilder ProgressBar(Paper paper, string id, float value)
+    public static ProgressBarBuilder ProgressBar(Paper paper, PaperId id, float value)
         => new ProgressBarBuilder(paper, id, value, Current);
 
     /// <summary>
@@ -351,7 +351,7 @@ public static partial class Origami
     /// (<see cref="SpinnerBuilder.Arc"/>, <see cref="SpinnerBuilder.Dots"/>,
     /// <see cref="SpinnerBuilder.Pulse"/>) and call <see cref="SpinnerBuilder.Show"/>.
     /// </summary>
-    public static SpinnerBuilder Spinner(Paper paper, string id)
+    public static SpinnerBuilder Spinner(Paper paper, PaperId id)
         => new SpinnerBuilder(paper, id, Current);
 
     /// <summary>
@@ -359,70 +359,70 @@ public static partial class Origami
     /// <see cref="SkeletonBuilder.Rect"/> / <see cref="SkeletonBuilder.Pill"/> /
     /// <see cref="SkeletonBuilder.Circle"/>, set size, call <see cref="SkeletonBuilder.Show"/>.
     /// </summary>
-    public static SkeletonBuilder Skeleton(Paper paper, string id)
+    public static SkeletonBuilder Skeleton(Paper paper, PaperId id)
         => new SkeletonBuilder(paper, id, Current);
 
     /// <summary>Shorthand for a text-less horizontal line separator.</summary>
-    public static HeaderBuilder Separator(Paper paper, string id)
+    public static HeaderBuilder Separator(Paper paper, PaperId id)
         => new HeaderBuilder(paper, id, "", Current).Separator();
 
     // ── Date picker factory ────────────────────────────────────
 
     /// <summary>Begin building a date picker field.</summary>
-    public static DatePickerBuilder DatePicker(Paper paper, string id, DateTime value, Action<DateTime> setter)
+    public static DatePickerBuilder DatePicker(Paper paper, PaperId id, DateTime value, Action<DateTime> setter)
         => new DatePickerBuilder(paper, id, value, setter, Current);
 
     // ── Table factory ──────────────────────────────────────────
 
     /// <summary>Begin building a data table. Declare columns with <c>.Column(...)</c>, add rows with
     /// <c>.Row().Cell(...)</c>, then call <c>.Show()</c>. Controlled — caller owns the selected index.</summary>
-    public static TableBuilder Table(Paper paper, string id, int selectedIndex = -1, Action<int>? onSelect = null)
+    public static TableBuilder Table(Paper paper, PaperId id, int selectedIndex = -1, Action<int>? onSelect = null)
         => new TableBuilder(paper, id, selectedIndex, onSelect, Current);
 
     // ── Image diff factory ─────────────────────────────────────
 
     /// <summary>Begin building an image diff slider. Two images overlaid with a draggable split bar.</summary>
-    public static ImageDiffBuilder ImageDiff(Paper paper, string id, object imageA, object imageB)
+    public static ImageDiffBuilder ImageDiff(Paper paper, PaperId id, object imageA, object imageB)
         => new ImageDiffBuilder(paper, id, imageA, imageB, Current);
 
     // ── Chat bubble factory ────────────────────────────────────
 
     /// <summary>Begin building a chat bubble. Provide content via the draw callback, then call .Show().</summary>
-    public static ChatBubbleBuilder ChatBubble(Paper paper, string id, Action<Paper> content)
+    public static ChatBubbleBuilder ChatBubble(Paper paper, PaperId id, Action<Paper> content)
         => new ChatBubbleBuilder(paper, id, content, Current);
 
     // ── Breadcrumb factory ─────────────────────────────────────
 
     /// <summary>Begin building a breadcrumb navigation trail.</summary>
-    public static BreadcrumbBuilder Breadcrumb(Paper paper, string id,
+    public static BreadcrumbBuilder Breadcrumb(Paper paper, PaperId id,
         IReadOnlyList<BreadcrumbItem> items, Action<BreadcrumbItem> onClick)
         => new BreadcrumbBuilder(paper, id, items, onClick, Current);
 
     // ── App bar factory ────────────────────────────────────────
 
     /// <summary>Begin building an app bar (menubar or footer). Chain .Menu(), .Center(), .Right(), then .Show().</summary>
-    public static AppBarBuilder AppBar(Paper paper, string id)
+    public static AppBarBuilder AppBar(Paper paper, PaperId id)
         => new AppBarBuilder(paper, id, Current);
 
     // ── Menu bar factory ───────────────────────────────────────
 
     /// <summary>Begin building a menu bar (File / Edit / … dropdowns). Chain <c>.Menu(label, build)</c>
     /// per menu, then call <c>.Show()</c>. Click opens, hover switches, click-away closes.</summary>
-    public static MenuBarBuilder MenuBar(Paper paper, string id)
+    public static MenuBarBuilder MenuBar(Paper paper, PaperId id)
         => new MenuBarBuilder(paper, id, Current);
 
     // ── Accordion factory ──────────────────────────────────────
 
     /// <summary>Begin building an accordion (single-open group of collapsible sections). Chain
     /// <c>.Section(id, title, body)</c> per section, then call <c>.Show()</c>.</summary>
-    public static AccordionBuilder Accordion(Paper paper, string id)
+    public static AccordionBuilder Accordion(Paper paper, PaperId id)
         => new AccordionBuilder(paper, id, Current);
 
     // ── Tabs factory ───────────────────────────────────────────
 
     /// <summary>Begin building a tab strip. Controlled — caller owns the selected index; chain
     /// <c>.Underline()</c>/<c>.Pills()</c> and <c>.Tab(...)</c> per tab, then call <c>.Show()</c>.</summary>
-    public static TabsBuilder Tabs(Paper paper, string id, int selectedIndex, Action<int> onSelect)
+    public static TabsBuilder Tabs(Paper paper, PaperId id, int selectedIndex, Action<int> onSelect)
         => new TabsBuilder(paper, id, selectedIndex, onSelect, Current);
 
     // ── Modal helpers ────────────────────────────────────────
@@ -458,18 +458,18 @@ public static partial class Origami
         => OrigamiUI.ContextMenu.Show(x, y, build);
 
     /// <summary>Attach a right-click context menu to the current parent element.</summary>
-    public static void RightClickMenu(PaperUI.Paper paper, string id, Action<ContextBuilder> build)
+    public static void RightClickMenu(PaperUI.Paper paper, PaperId id, Action<ContextBuilder> build)
         => OrigamiUI.ContextMenu.RightClickMenu(paper, id, build);
 
     // ── Property grid helpers ────────────────────────────────
 
     /// <summary>Create a property grid builder for the given object.</summary>
-    public static PropertyGridBuilder PropertyGrid(PaperUI.Paper paper, string id, object target, PropertyGridConfig config)
+    public static PropertyGridBuilder PropertyGrid(PaperUI.Paper paper, PaperId id, object target, PropertyGridConfig config)
         => new PropertyGridBuilder(paper, id, target, config);
 
     /// <summary>Create a property grid builder editing several objects at once. Fields shared by every
     /// target are shown; differing values are flagged as mixed and edits apply to all.</summary>
-    public static PropertyGridBuilder PropertyGrid(PaperUI.Paper paper, string id, System.Collections.Generic.IReadOnlyList<object> targets, PropertyGridConfig config)
+    public static PropertyGridBuilder PropertyGrid(PaperUI.Paper paper, PaperId id, System.Collections.Generic.IReadOnlyList<object> targets, PropertyGridConfig config)
         => new PropertyGridBuilder(paper, id, targets, config);
 
     // ── File dialog helpers ──────────────────────────────────
@@ -491,7 +491,7 @@ public static partial class Origami
     // ── Vector field factories ───────────────────────────────────
 
     // Float vectors
-    public static VectorField2Builder<float> Float2Field(Paper paper, string id,
+    public static VectorField2Builder<float> Float2Field(Paper paper, PaperId id,
         Prowl.Vector.Float2 value, Action<Prowl.Vector.Float2> setter)
     {
         Float2 v = value;
@@ -500,7 +500,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); });
     }
 
-    public static VectorField3Builder<float> Float3Field(Paper paper, string id,
+    public static VectorField3Builder<float> Float3Field(Paper paper, PaperId id,
         Prowl.Vector.Float3 value, Action<Prowl.Vector.Float3> setter)
     {
         Float3 v = value;
@@ -509,7 +509,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); }, z => { v.Z = z; setter(v); });
     }
 
-    public static VectorField4Builder<float> Float4Field(Paper paper, string id,
+    public static VectorField4Builder<float> Float4Field(Paper paper, PaperId id,
         Prowl.Vector.Float4 value, Action<Prowl.Vector.Float4> setter)
     {
         Float4 v = value;
@@ -520,7 +520,7 @@ public static partial class Origami
     }
 
     // Double vectors
-    public static VectorField2Builder<double> Double2Field(Paper paper, string id,
+    public static VectorField2Builder<double> Double2Field(Paper paper, PaperId id,
         Prowl.Vector.Double2 value, Action<Prowl.Vector.Double2> setter)
     {
         Double2 v = value;
@@ -529,7 +529,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); });
     }
 
-    public static VectorField3Builder<double> Double3Field(Paper paper, string id,
+    public static VectorField3Builder<double> Double3Field(Paper paper, PaperId id,
         Prowl.Vector.Double3 value, Action<Prowl.Vector.Double3> setter)
     {
         Double3 v = value;
@@ -538,7 +538,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); }, z => { v.Z = z; setter(v); });
     }
 
-    public static VectorField4Builder<double> Double4Field(Paper paper, string id,
+    public static VectorField4Builder<double> Double4Field(Paper paper, PaperId id,
         Prowl.Vector.Double4 value, Action<Prowl.Vector.Double4> setter)
     {
         Double4 v = value;
@@ -549,7 +549,7 @@ public static partial class Origami
     }
 
     // Int vectors
-    public static VectorField2Builder<int> Int2Field(Paper paper, string id,
+    public static VectorField2Builder<int> Int2Field(Paper paper, PaperId id,
         Prowl.Vector.Int2 value, Action<Prowl.Vector.Int2> setter)
     {
         Int2 v = value;
@@ -558,7 +558,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); });
     }
 
-    public static VectorField3Builder<int> Int3Field(Paper paper, string id,
+    public static VectorField3Builder<int> Int3Field(Paper paper, PaperId id,
         Prowl.Vector.Int3 value, Action<Prowl.Vector.Int3> setter)
     {
         Int3 v = value;
@@ -567,7 +567,7 @@ public static partial class Origami
             x => { v.X = x; setter(v); }, y => { v.Y = y; setter(v); }, z => { v.Z = z; setter(v); });
     }
 
-    public static VectorField4Builder<int> Int4Field(Paper paper, string id,
+    public static VectorField4Builder<int> Int4Field(Paper paper, PaperId id,
         Prowl.Vector.Int4 value, Action<Prowl.Vector.Int4> setter)
     {
         Int4 v = value;
@@ -580,36 +580,36 @@ public static partial class Origami
     // ── Color field factory ─────────────────────────────────────
 
     /// <summary>Begin building a color field. Renders a swatch that opens a full picker popover.</summary>
-    public static ColorFieldBuilder ColorField(Paper paper, string id,
+    public static ColorFieldBuilder ColorField(Paper paper, PaperId id,
         Prowl.Vector.Color value, Action<Prowl.Vector.Color> setter)
         => new ColorFieldBuilder(paper, id, value, setter, Current);
 
     // ── Button factories ─────────────────────────────────────────
 
     /// <summary>Begin building a button. Construct the click handler at the call site.</summary>
-    public static ButtonBuilder Button(Paper paper, string id, string label, Action? onClick = null)
+    public static ButtonBuilder Button(Paper paper, PaperId id, string label, Action? onClick = null)
         => new ButtonBuilder(paper, id, label, onClick, Current);
 
     /// <summary>Square icon-only button. Sugar for <c>Button(...).IconOnly().LeadingIcon(glyph)</c>.</summary>
-    public static ButtonBuilder IconButton(Paper paper, string id, string glyph, Action? onClick = null)
+    public static ButtonBuilder IconButton(Paper paper, PaperId id, string glyph, Action? onClick = null)
         => new ButtonBuilder(paper, id, string.Empty, onClick, Current).IconOnly().LeadingIcon(glyph);
 
     /// <summary>Square icon-only button drawn from an <see cref="IOrigamiIcon"/>.</summary>
-    public static ButtonBuilder IconButton(Paper paper, string id, IOrigamiIcon? icon, Action? onClick = null)
+    public static ButtonBuilder IconButton(Paper paper, PaperId id, IOrigamiIcon? icon, Action? onClick = null)
         => new ButtonBuilder(paper, id, string.Empty, onClick, Current).IconOnly().LeadingIcon(icon);
 
     /// <summary>
     /// Begin building a segmented control. Caller supplies the current selected index and a setter;
     /// chain <see cref="ButtonGroupBuilder.Item(string, string, string)"/> for each segment.
     /// </summary>
-    public static ButtonGroupBuilder ButtonGroup(Paper paper, string id, int selectedIndex, Action<int> setter)
+    public static ButtonGroupBuilder ButtonGroup(Paper paper, PaperId id, int selectedIndex, Action<int> setter)
         => new ButtonGroupBuilder(paper, id, selectedIndex, setter, Current);
 
     /// <summary>
     /// A compact toolbar of square icon buttons (active = accent + glow). Horizontal or vertical,
     /// with optional glass container and tooltips. Chain <see cref="IconToolbarBuilder.Item"/> per button.
     /// </summary>
-    public static IconToolbarBuilder IconToolbar(Paper paper, string id, int selected, Action<int> setter)
+    public static IconToolbarBuilder IconToolbar(Paper paper, PaperId id, int selected, Action<int> setter)
         => new IconToolbarBuilder(paper, id, selected, setter, Current);
 
     // ── Tree factories ─────────────────────────────────────────
@@ -619,7 +619,7 @@ public static partial class Origami
     /// <see cref="TreeBuilder.Nodes"/>; chain callbacks for selection, expand, checkbox,
     /// drag-drop, rename, context menu; call <see cref="TreeBuilder.Show"/> to render.
     /// </summary>
-    public static TreeBuilder Tree(Paper paper, string id, float width, float height)
+    public static TreeBuilder Tree(Paper paper, PaperId id, float width, float height)
         => new TreeBuilder(paper, id, Current).Size(width, height);
 
     // Code editor factory
@@ -628,7 +628,7 @@ public static partial class Origami
     /// Draw a code editor. The <paramref name="editor"/> holds the text, carets, undo and language
     /// state, so keep one per open file and pass it every frame. Terminate with <c>.Show()</c>.
     /// </summary>
-    public static CodeEditorBuilder CodeEditor(Paper paper, string id, OrigamiUI.CodeEditor editor)
+    public static CodeEditorBuilder CodeEditor(Paper paper, PaperId id, OrigamiUI.CodeEditor editor)
         => new CodeEditorBuilder(paper, id, editor);
 
     // ── Node graph factory ─────────────────────────────────────
@@ -640,7 +640,7 @@ public static partial class Origami
     /// <see cref="NodeGraphBuilder.Nodes"/> / <see cref="NodeGraphBuilder.Connections"/> and call
     /// <see cref="NodeGraphBuilder.Show"/>.
     /// </summary>
-    public static NodeGraphBuilder NodeGraph(Paper paper, string id, float width, float height)
+    public static NodeGraphBuilder NodeGraph(Paper paper, PaperId id, float width, float height)
         => new NodeGraphBuilder(paper, id, Current).Size(width, height);
 
     // ── Slider factories ─────────────────────────────────────────
@@ -650,16 +650,16 @@ public static partial class Origami
     /// optional log + bipolar mapping, ticks, tooltip, inline numeric. Generic on
     /// <typeparamref name="T"/> — any <see cref="System.Numerics.INumber{T}"/> works.
     /// </summary>
-    public static SliderBuilder<T> Slider<T>(Paper paper, string id, T value, Action<T> setter, T min, T max)
+    public static SliderBuilder<T> Slider<T>(Paper paper, PaperId id, T value, Action<T> setter, T min, T max)
         where T : struct, System.Numerics.INumber<T>
         => new SliderBuilder<T>(paper, id, value, setter, min, max, Current);
 
     /// <summary>Float convenience for the generic <see cref="Slider{T}"/>.</summary>
-    public static SliderBuilder<float> Slider(Paper paper, string id, float value, Action<float> setter, float min, float max)
+    public static SliderBuilder<float> Slider(Paper paper, PaperId id, float value, Action<float> setter, float min, float max)
         => new SliderBuilder<float>(paper, id, value, setter, min, max, Current);
 
     /// <summary>Int convenience.</summary>
-    public static SliderBuilder<int> IntSlider(Paper paper, string id, int value, Action<int> setter, int min, int max)
+    public static SliderBuilder<int> IntSlider(Paper paper, PaperId id, int value, Action<int> setter, int min, int max)
         => new SliderBuilder<int>(paper, id, value, setter, min, max, Current);
 
     /// <summary>
@@ -667,18 +667,18 @@ public static partial class Origami
     /// <paramref name="high"/> and gets both back through <paramref name="setter"/> on every
     /// change, ordered low &lt;= high.
     /// </summary>
-    public static RangeSliderBuilder<T> RangeSlider<T>(Paper paper, string id, T low, T high,
+    public static RangeSliderBuilder<T> RangeSlider<T>(Paper paper, PaperId id, T low, T high,
         Action<T, T> setter, T min, T max)
         where T : struct, System.Numerics.INumber<T>
         => new RangeSliderBuilder<T>(paper, id, low, high, setter, min, max, Current);
 
     /// <summary>Float convenience for the generic <see cref="RangeSlider{T}"/>.</summary>
-    public static RangeSliderBuilder<float> RangeSlider(Paper paper, string id, float low, float high,
+    public static RangeSliderBuilder<float> RangeSlider(Paper paper, PaperId id, float low, float high,
         Action<float, float> setter, float min, float max)
         => new RangeSliderBuilder<float>(paper, id, low, high, setter, min, max, Current);
 
     /// <summary>Int convenience for the range slider.</summary>
-    public static RangeSliderBuilder<int> IntRangeSlider(Paper paper, string id, int low, int high,
+    public static RangeSliderBuilder<int> IntRangeSlider(Paper paper, PaperId id, int low, int high,
         Action<int, int> setter, int min, int max)
         => new RangeSliderBuilder<int>(paper, id, low, high, setter, min, max, Current);
 
@@ -688,28 +688,28 @@ public static partial class Origami
     /// Begin building a generic toggle. Defaults to switch style — chain
     /// <see cref="ToggleBuilder.AsCheckbox"/> / <see cref="ToggleBuilder.AsRadio"/> to switch style.
     /// </summary>
-    public static ToggleBuilder Toggle(Paper paper, string id, bool value, Action<bool> setter)
+    public static ToggleBuilder Toggle(Paper paper, PaperId id, bool value, Action<bool> setter)
         => new ToggleBuilder(paper, id, value, setter, Current);
 
     /// <summary>Sliding-pill switch — alias for <see cref="Toggle"/> defaults.</summary>
-    public static ToggleBuilder Switch(Paper paper, string id, bool value, Action<bool> setter)
+    public static ToggleBuilder Switch(Paper paper, PaperId id, bool value, Action<bool> setter)
         => new ToggleBuilder(paper, id, value, setter, Current).AsSwitch();
 
     /// <summary>Square checkbox. Use <see cref="ToggleBuilder.Indeterminate"/> for tri-state.</summary>
-    public static ToggleBuilder Checkbox(Paper paper, string id, bool value, Action<bool> setter)
+    public static ToggleBuilder Checkbox(Paper paper, PaperId id, bool value, Action<bool> setter)
         => new ToggleBuilder(paper, id, value, setter, Current).AsCheckbox();
 
     /// <summary>Single circular radio. For "pick one of N" use <see cref="RadioGroup{T}"/> instead.</summary>
-    public static ToggleBuilder Radio(Paper paper, string id, bool value, Action<bool> setter)
+    public static ToggleBuilder Radio(Paper paper, PaperId id, bool value, Action<bool> setter)
         => new ToggleBuilder(paper, id, value, setter, Current).AsRadio();
 
     /// <summary>Begin building a typed radio group bound to a list of items.</summary>
-    public static RadioGroupBuilder<T> RadioGroup<T>(Paper paper, string id, T value,
+    public static RadioGroupBuilder<T> RadioGroup<T>(Paper paper, PaperId id, T value,
         Action<T> setter, IReadOnlyList<T> items)
         => new RadioGroupBuilder<T>(paper, id, value, setter, items, Current);
 
     /// <summary>Enum convenience for a single-value radio group. Renders <see cref="Enum.GetNames{T}"/> as labels.</summary>
-    public static RadioGroupBuilder<TEnum> EnumRadioGroup<TEnum>(Paper paper, string id,
+    public static RadioGroupBuilder<TEnum> EnumRadioGroup<TEnum>(Paper paper, PaperId id,
         TEnum value, Action<TEnum> setter)
         where TEnum : struct, Enum
         => new RadioGroupBuilder<TEnum>(paper, id, value, setter, Enum.GetValues<TEnum>(), Current);
@@ -719,7 +719,7 @@ public static partial class Origami
     /// and the OR of the checked flags is delivered to <paramref name="setter"/>.
     /// Zero (<c>None</c>) entries are skipped — clearing the selection clears all bits.
     /// </summary>
-    public static MultiDropdownBuilder<TEnum> FlagsDropdown<TEnum>(Paper paper, string id,
+    public static MultiDropdownBuilder<TEnum> FlagsDropdown<TEnum>(Paper paper, PaperId id,
         TEnum value, Action<TEnum> setter)
         where TEnum : struct, Enum
     {

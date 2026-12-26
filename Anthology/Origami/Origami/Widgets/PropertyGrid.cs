@@ -26,7 +26,7 @@ namespace Prowl.OrigamiUI;
 /// </summary>
 public abstract class FieldDrawer
 {
-    public abstract void Draw(Paper paper, string id, object? value, Type fieldType,
+    public abstract void Draw(Paper paper, PaperId id, object? value, Type fieldType,
         Action<object?> onChange, int depth);
 }
 
@@ -65,16 +65,16 @@ public sealed class FieldDrawerRegistry
 public abstract class AttributeHandler
 {
     /// <summary>Called before the field is drawn. Return false to skip the field entirely.</summary>
-    public virtual bool OnBeforeDraw(Paper paper, string id, Attribute attr,
+    public virtual bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr,
         FieldInfo field, object target, int depth) => true;
 
     /// <summary>Called instead of the default drawer. Return true if handled.</summary>
-    public virtual bool OnDraw(Paper paper, string id, string label, Attribute attr,
+    public virtual bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
         FieldInfo field, object target, Action<object?> onChange, int depth) => false;
 
     /// <summary>Called after the field is drawn. Pairs with every <see cref="OnBeforeDraw"/> that returned
     /// true, even when a later handler skips the field, so a scope opened there can always be closed.</summary>
-    public virtual void OnAfterDraw(Paper paper, string id, Attribute attr,
+    public virtual void OnAfterDraw(Paper paper, PaperId id, Attribute attr,
         FieldInfo field, object target, int depth)
     { }
 }
@@ -104,7 +104,7 @@ public sealed class AttributeHandlerRegistry
 public abstract class CustomObjectEditor
 {
     /// <summary>Draws the object. Call <paramref name="onChange"/> after changing it, so the change reaches the root target.</summary>
-    public abstract void OnGUI(Paper paper, string id, object target, Action<object?> onChange);
+    public abstract void OnGUI(Paper paper, PaperId id, object target, Action<object?> onChange);
 }
 
 /// <summary>Registry mapping types to their CustomObjectEditor.</summary>
@@ -190,7 +190,7 @@ public sealed class PropertyGridConfig
     /// Draws a type picker for polymorphic fields (abstract/interface).
     /// Parameters: (paper, id, baseType, currentValue, onChange).
     /// </summary>
-    public Action<Paper, string, Type, object?, Action<object?>>? DrawTypePicker;
+    public Action<Paper, PaperId, Type, object?, Action<object?>>? DrawTypePicker;
 
     /// <summary>
     /// Fallback for drawing a field when no FieldDrawer is registered.
@@ -198,7 +198,7 @@ public sealed class PropertyGridConfig
     /// Parameters: (paper, id, label, fieldType, value, onChange, depth).
     /// Return true if handled.
     /// </summary>
-    public Func<Paper, string, string, Type, object?, Action<object?>, int, bool>? FallbackFieldDrawer;
+    public Func<Paper, PaperId, string, Type, object?, Action<object?>, int, bool>? FallbackFieldDrawer;
 
     /// <summary>
     /// True when the host has a single-control editor for this type (e.g. AssetRef, EngineObject,
@@ -214,13 +214,13 @@ public sealed class PropertyGridConfig
 
 /// <summary>
 /// Fluent builder for a property grid. Construct via
-/// <see cref="Origami.PropertyGrid(Paper, string, object, PropertyGridConfig)"/>
+/// <see cref="Origami.PropertyGrid(Paper, PaperId, object, PropertyGridConfig)"/>
 /// and call <see cref="Show"/> to render.
 /// </summary>
 public sealed class PropertyGridBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly IReadOnlyList<object> _targets;
     private readonly PropertyGridConfig _config;
 
@@ -231,7 +231,7 @@ public sealed class PropertyGridBuilder
     private Func<FieldInfo, bool>? _filter;
     private int _depth;
 
-    internal PropertyGridBuilder(Paper paper, string id, object target, PropertyGridConfig config)
+    internal PropertyGridBuilder(Paper paper, PaperId id, object target, PropertyGridConfig config)
     {
         _paper = paper;
         _id = id;
@@ -239,7 +239,7 @@ public sealed class PropertyGridBuilder
         _config = config;
     }
 
-    internal PropertyGridBuilder(Paper paper, string id, IReadOnlyList<object> targets, PropertyGridConfig config)
+    internal PropertyGridBuilder(Paper paper, PaperId id, IReadOnlyList<object> targets, PropertyGridConfig config)
     {
         _paper = paper;
         _id = id;
@@ -300,7 +300,7 @@ public static class PropertyGridRenderer
     [ThreadStatic] private static string? s_markerTooltip;
 
     /// <summary>Single-target entry point.</summary>
-    public static void Draw(Paper paper, string id, object target, PropertyGridConfig config,
+    public static void Draw(Paper paper, PaperId id, object target, PropertyGridConfig config,
         Action<object>? onChange, HashSet<string>? overrides, int depth)
     {
         if (target == null) return;
@@ -312,7 +312,7 @@ public static class PropertyGridRenderer
     /// across targets is flagged as mixed, and every edit is applied to all targets. Fields that don't
     /// exist (by name and type) on every target are omitted.
     /// </summary>
-    public static void DrawTargets(Paper paper, string id, IReadOnlyList<object> targets, PropertyGridConfig config,
+    public static void DrawTargets(Paper paper, PaperId id, IReadOnlyList<object> targets, PropertyGridConfig config,
         Action<object>? onChange, HashSet<string>? overrides, int depth,
         Func<FieldInfo, bool>? filter = null, Action<string>? onMarkerClicked = null, string? markerTooltip = null)
     {
@@ -350,7 +350,7 @@ public static class PropertyGridRenderer
             {
                 FieldInfo field = fields[i];
                 if (filter != null && !filter(field)) continue;
-                string fieldId = $"{id}_{field.Name}";
+                PaperId fieldId = $"{id}_{field.Name}";
 
                 FieldMeta meta = GetFieldMeta(field);
                 Attribute[] attrs = meta.Attributes;
@@ -429,7 +429,7 @@ public static class PropertyGridRenderer
 
     // ── DrawField (public for external callers like MaterialPropertyDrawer) ──
 
-    public static void DrawField(Paper paper, string id, string label, Type fieldType,
+    public static void DrawField(Paper paper, PaperId id, string label, Type fieldType,
         object? value, PropertyGridConfig config, Action<object?> onChange, int depth, bool isOverridden = false, bool isMixed = false)
     {
         string? overriddenField = s_pendingOverride;
@@ -538,7 +538,7 @@ public static class PropertyGridRenderer
 
     // ── DrawFieldControl ─────────────────────────────────────
 
-    public static void DrawFieldControl(Paper paper, string id, Type fieldType,
+    public static void DrawFieldControl(Paper paper, PaperId id, Type fieldType,
         object? value, PropertyGridConfig config, Action<object?> onChange, int depth)
     {
         // 1. Registered FieldDrawer
@@ -617,7 +617,7 @@ public static class PropertyGridRenderer
 
     // ── Enum ─────────────────────────────────────────────────
 
-    private static void DrawEnum(Paper paper, string id, Type enumType, object? value, Action<object?> onChange)
+    private static void DrawEnum(Paper paper, PaperId id, Type enumType, object? value, Action<object?> onChange)
     {
         // [Flags] enums hold a combination of bits, so a single-select dropdown can neither show nor set
         // combinations - use a multi-select of the individual flags instead.
@@ -636,7 +636,7 @@ public static class PropertyGridRenderer
         Origami.Dropdown(paper, id, currentIdx, idx => onChange(values.GetValue(idx)), names).Show();
     }
 
-    private static void DrawFlagsEnum(Paper paper, string id, Type enumType, object? value, Action<object?> onChange)
+    private static void DrawFlagsEnum(Paper paper, PaperId id, Type enumType, object? value, Action<object?> onChange)
     {
         ulong valueU = value != null ? Convert.ToUInt64(value, CultureInfo.InvariantCulture) : 0;
 
@@ -681,7 +681,7 @@ public static class PropertyGridRenderer
         return GetSerializableFields(t).Length == 0;
     }
 
-    private static void DrawCollection(Paper paper, string id, Type collectionType,
+    private static void DrawCollection(Paper paper, PaperId id, Type collectionType,
         IList? list, PropertyGridConfig config, Action<object?> onChange, int depth, string label = "")
     {
         Type elementType = collectionType.IsArray
@@ -1004,7 +1004,7 @@ public static class PropertyGridRenderer
 
     // ── Nested Object ────────────────────────────────────────
 
-    private static void DrawNestedObject(Paper paper, string id, Type declaredType,
+    private static void DrawNestedObject(Paper paper, PaperId id, Type declaredType,
         object value, PropertyGridConfig config, Action<object?> onChange, int depth)
     {
         if (depth + 1 > config.MaxDepth) return;
@@ -1022,7 +1022,7 @@ public static class PropertyGridRenderer
         });
     }
 
-    private static void DrawNestedObjectWithCustomEditor(Paper paper, string id, Type declaredType,
+    private static void DrawNestedObjectWithCustomEditor(Paper paper, PaperId id, Type declaredType,
         object value, PropertyGridConfig config, Action<object?> onChange, int depth, CustomObjectEditor editor)
     {
         if (depth + 1 > config.MaxDepth) return;
@@ -1041,7 +1041,7 @@ public static class PropertyGridRenderer
 
     // ── Null Object ──────────────────────────────────────────
 
-    private static void DrawNullObject(Paper paper, string id, Type fieldType, PropertyGridConfig config, Action<object?> onChange)
+    private static void DrawNullObject(Paper paper, PaperId id, Type fieldType, PropertyGridConfig config, Action<object?> onChange)
     {
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;

@@ -16,7 +16,7 @@ namespace Prowl.OrigamiUI;
 /// <summary>
 /// Fluent builder for an Origami application bar: a glass pill holding a brand mark, tags, a
 /// flexible spacer, icon action buttons and an avatar, laid out left-to-right in the order added.
-/// Construct via <see cref="Origami.AppBar(Paper, string)"/>, chain items, then call <see cref="Show"/>.
+/// Construct via <see cref="Origami.AppBar(Paper, PaperId)"/>, chain items, then call <see cref="Show"/>.
 /// </summary>
 /// <remarks>Self-contained (Paper + Origami only). Icons are supplied as <c>Action&lt;Canvas, Rect&gt;</c>
 /// draw callbacks so the bar has no dependency on any particular icon set.</remarks>
@@ -34,15 +34,15 @@ public sealed class AppBarBuilder
     }
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly List<Item> _items = [];
     private float _height = 44f;
 
-    internal AppBarBuilder(Paper paper, string id, OrigamiTheme theme)
+    internal AppBarBuilder(Paper paper, PaperId id, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
     }
 

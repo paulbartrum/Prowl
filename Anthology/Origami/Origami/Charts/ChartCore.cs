@@ -21,7 +21,7 @@ namespace Prowl.OrigamiUI.Charts;
 public abstract class ChartCore<TSelf, T> where TSelf : ChartCore<TSelf, T>
 {
     protected readonly Paper _paper;
-    protected readonly string _id;
+    protected readonly PaperId _id;
     protected readonly OrigamiTheme _theme;
     protected readonly IReadOnlyList<T>? _data;
 
@@ -54,10 +54,10 @@ public abstract class ChartCore<TSelf, T> where TSelf : ChartCore<TSelf, T>
     private const float MinViewSpan = 0.005f;
     private const float ZoomRate = 0.14f;
 
-    protected ChartCore(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<T>? data = null)
+    protected ChartCore(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<T>? data = null)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _data = data;
     }
@@ -243,7 +243,7 @@ public abstract class ChartCore<TSelf, T> where TSelf : ChartCore<TSelf, T>
     {
         if (header.Length == 0 && rows.Count == 0) return;
 
-        string widthKey = _id + "_popup_w";
+        string widthKey = (_id + "_popup_w").Name;
         float lastWidth = _paper.GetRootStorage<float>(widthKey);
 
         float x = anchorX + PopupGap;

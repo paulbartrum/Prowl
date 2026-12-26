@@ -63,7 +63,7 @@ public enum LabelTruncation
 public sealed class LabelBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly string _text;
 
@@ -119,7 +119,7 @@ public sealed class LabelBuilder
     private bool _inset;
     private Color? _insetHighlight;
 
-    internal LabelBuilder(Paper paper, string id, string text, OrigamiTheme theme)
+    internal LabelBuilder(Paper paper, PaperId id, string text, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;
@@ -740,7 +740,7 @@ public sealed class LabelBuilder
         float fontSize = _theme.Metrics.FontSize - 1f;
         Color ttBg = _theme.Neutral.C500;
         Color ttFg = _theme.Ink.C500;
-        string ttId = _id;
+        PaperId ttId = _id;
 
         using (_paper.Box($"{_id}_tt")
             .PositionType(PositionType.SelfDirected)

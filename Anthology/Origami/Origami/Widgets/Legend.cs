@@ -48,7 +48,7 @@ public readonly struct LegendEntry
 public sealed class LegendBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly IReadOnlyList<LegendEntry> _entries;
 
@@ -60,10 +60,10 @@ public sealed class LegendBuilder
     private bool _interactive;
     private Action<int>? _onToggle;
 
-    internal LegendBuilder(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<LegendEntry> entries)
+    internal LegendBuilder(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<LegendEntry> entries)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _entries = entries ?? Array.Empty<LegendEntry>();
     }
@@ -132,6 +132,6 @@ public static partial class Origami
     /// <summary>A standalone legend: a top-down list of colour swatches, labels and optional values.
     /// Used internally by every chart family for a consistent look, and equally usable on its own for
     /// any custom graph or visualization.</summary>
-    public static LegendBuilder Legend(Paper paper, string id, IReadOnlyList<LegendEntry> entries)
+    public static LegendBuilder Legend(Paper paper, PaperId id, IReadOnlyList<LegendEntry> entries)
         => new(paper, id, Current, entries);
 }

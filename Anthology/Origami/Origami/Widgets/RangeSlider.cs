@@ -25,7 +25,7 @@ namespace Prowl.OrigamiUI;
 public sealed class RangeSliderBuilder<T> where T : struct, INumber<T>
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly T _low;
     private readonly T _high;
@@ -66,10 +66,10 @@ public sealed class RangeSliderBuilder<T> where T : struct, INumber<T>
     private const string KeyDragging = "rs_drag";       // 0=none, 1=low, 2=high
     private const string KeyDragOrigin = "rs_origin";
 
-    internal RangeSliderBuilder(Paper paper, string id, T low, T high, Action<T, T> setter, T min, T max, OrigamiTheme theme)
+    internal RangeSliderBuilder(Paper paper, PaperId id, T low, T high, Action<T, T> setter, T min, T max, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _low = low;
@@ -404,7 +404,7 @@ public sealed class RangeSliderBuilder<T> where T : struct, INumber<T>
             float thumbBaseRLocal = thumbBaseR;
             Color ttBg = _theme.Neutral.C500;
             Color ttFg = ink.C500;
-            string ttId = _id;
+            PaperId ttId = _id;
 
             using (_paper.Box($"{_id}_tt")
                 .PositionType(PositionType.SelfDirected)

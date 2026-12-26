@@ -45,7 +45,7 @@ public sealed class RadarChart<T> : ChartCore<RadarChart<T>, T>
     private const float LabelRadiusScale = 1.06f;
     private const float HitRadiusScale = 1.1f;
 
-    internal RadarChart(Paper paper, string id, OrigamiTheme theme, IReadOnlyList<T>? data)
+    internal RadarChart(Paper paper, PaperId id, OrigamiTheme theme, IReadOnlyList<T>? data)
         : base(paper, id, theme, data) { }
 
     public RadarChart<T> Name(Func<T, string> selector) { _nameSelector = selector; return this; }

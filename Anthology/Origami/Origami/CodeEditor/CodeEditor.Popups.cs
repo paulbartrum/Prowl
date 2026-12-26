@@ -115,7 +115,7 @@ public sealed partial class CodeEditor
         return max;
     }
 
-    private ElementBuilder PopupBox(Paper paper, string id, float x, float y, float w, float h)
+    private ElementBuilder PopupBox(Paper paper, PaperId id, float x, float y, float w, float h)
     {
         CodeEditorColors pal = Palette();
         ViewLayout v = _view;
@@ -138,7 +138,7 @@ public sealed partial class CodeEditor
 
     #region Lifecycle
 
-    private void BuildPopups(Paper paper, string id)
+    private void BuildPopups(Paper paper, PaperId id)
     {
         if (!_view.Valid) return;
         FontFile? font = EditorFont;
@@ -587,7 +587,7 @@ public sealed partial class CodeEditor
         _completionCts?.Cancel();
     }
 
-    private void BuildCompletion(Paper paper, string id, FontFile font)
+    private void BuildCompletion(Paper paper, PaperId id, FontFile font)
     {
         CompletionState c = _completion!;
         CodeEditorColors pal = Palette();
@@ -746,7 +746,7 @@ public sealed partial class CodeEditor
 
     private CancellationTokenSource? _descCts;
 
-    private void BuildCompletionDescription(Paper paper, string id, FontFile font, CompletionState c, float x, float y)
+    private void BuildCompletionDescription(Paper paper, PaperId id, FontFile font, CompletionState c, float x, float y)
     {
         CodeCompletionItem item = c.Filtered[c.Selected].Item;
         if (c.LastSelected != c.Selected)
@@ -816,7 +816,7 @@ public sealed partial class CodeEditor
         _sigCts?.Cancel();
     }
 
-    private void BuildSignature(Paper paper, string id, FontFile font)
+    private void BuildSignature(Paper paper, PaperId id, FontFile font)
     {
         CodeSignatureHelp help = _signature!;
         CodeEditorColors pal = Palette();
@@ -971,7 +971,7 @@ public sealed partial class CodeEditor
         });
     }
 
-    private void BuildHover(Paper paper, string id, FontFile font)
+    private void BuildHover(Paper paper, PaperId id, FontFile font)
     {
         List<PopupLine> lines = _hoverLines!;
         if (lines.Count == 0) return;
@@ -1306,7 +1306,7 @@ public sealed partial class CodeEditor
         if (list != null && list.Selected >= 0 && list.Selected < list.Items.Count) list.Items[list.Selected].Invoke?.Invoke();
     }
 
-    private void BuildList(Paper paper, string id, FontFile font)
+    private void BuildList(Paper paper, PaperId id, FontFile font)
     {
         ListState list = _list!;
         CodeEditorColors pal = Palette();
@@ -1456,7 +1456,7 @@ public sealed partial class CodeEditor
     }
 
     // A one line input styled for popups. Focus lands on it over two frames so select all applies after focus.
-    private ElementHandle InputField(Paper paper, string id, string value, Action<string> onChange, ref int focusFrames, float width, string placeholder, FontFile font)
+    private ElementHandle InputField(Paper paper, PaperId id, string value, Action<string> onChange, ref int focusFrames, float width, string placeholder, FontFile font)
     {
         CodeEditorColors pal = Palette();
         ElementBuilder.TextInputSettings settings = ElementBuilder.TextInputSettings.Default;
@@ -1491,7 +1491,7 @@ public sealed partial class CodeEditor
         return handle;
     }
 
-    private void ToolButton(Paper paper, string id, string label, bool active, Action onClick, FontFile font, string? tooltip = null)
+    private void ToolButton(Paper paper, PaperId id, string label, bool active, Action onClick, FontFile font, string? tooltip = null)
     {
         CodeEditorColors pal = Palette();
         float h = PopupLineH + 6;
@@ -1506,7 +1506,7 @@ public sealed partial class CodeEditor
             .OnClick(_ => onClick());
     }
 
-    private void BuildFindBar(Paper paper, string id, FontFile font)
+    private void BuildFindBar(Paper paper, PaperId id, FontFile font)
     {
         CodeEditorColors pal = Palette();
         float rowH = PopupLineH + 6;
@@ -1583,7 +1583,7 @@ public sealed partial class CodeEditor
         _primary = 0;
     }
 
-    private void BuildGoToLine(Paper paper, string id, FontFile font)
+    private void BuildGoToLine(Paper paper, PaperId id, FontFile font)
     {
         float rowH = PopupLineH + 6;
         float w = 300;
@@ -1612,7 +1612,7 @@ public sealed partial class CodeEditor
         }
     }
 
-    private void BuildRename(Paper paper, string id, FontFile font)
+    private void BuildRename(Paper paper, PaperId id, FontFile font)
     {
         Float2 anchor = PointFromPosition(_renameAt);
         float rowH = PopupLineH + 6;

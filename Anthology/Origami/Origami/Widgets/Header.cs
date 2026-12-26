@@ -42,7 +42,7 @@ public enum HeaderStyle
 public sealed class HeaderBuilder
 {
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
 
     private string _label;
@@ -65,7 +65,7 @@ public sealed class HeaderBuilder
     private IOrigamiIcon? _iconObj;
     private Action? _onClick;
 
-    internal HeaderBuilder(Paper paper, string id, string label, OrigamiTheme theme)
+    internal HeaderBuilder(Paper paper, PaperId id, string label, OrigamiTheme theme)
     {
         _paper = paper;
         _id = id;

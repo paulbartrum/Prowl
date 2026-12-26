@@ -33,7 +33,7 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
         = T.IsNegative(T.Zero - T.One); // detect signed by trying -1; unsigned types don't change sign here
 
     private readonly Paper _paper;
-    private readonly string _id;
+    private readonly PaperId _id;
     private readonly OrigamiTheme _theme;
     private readonly T _value;
     private readonly Action<T> _setter;
@@ -70,10 +70,10 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
     private int _dragHandleDecimals = 2;
     private Action? _onCommit;
 
-    internal NumericFieldBuilder(Paper paper, string id, T value, Action<T> setter, OrigamiTheme theme)
+    internal NumericFieldBuilder(Paper paper, PaperId id, T value, Action<T> setter, OrigamiTheme theme)
     {
         _paper = paper ?? throw new ArgumentNullException(nameof(paper));
-        _id = id ?? throw new ArgumentNullException(nameof(id));
+        _id = !id.IsDefault ? id : throw new ArgumentNullException(nameof(id));
         _setter = setter ?? throw new ArgumentNullException(nameof(setter));
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         _value = value;
@@ -296,7 +296,7 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
         }
     }
 
-    private void StepBtn(string bid, bool up, float bh, Color hover, Color icon)
+    private void StepBtn(PaperId bid, bool up, float bh, Color hover, Color icon)
     {
         float r = MathF.Max(0f, _theme.Metrics.Rounding - 1f);
         ElementBuilder b = _paper.Box(bid).Width(22).Height(bh)
@@ -339,7 +339,7 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
         public bool Changed;
     }
 
-    private string ScrubKey => $"{_id}_scrub";
+    private string ScrubKey => (_id + "_scrub").Name;
 
     private void BeginScrub() => _paper.SetRootStorage<ScrubState?>(ScrubKey, new ScrubState { PerPixel = ScrubRate() });
 
@@ -486,7 +486,7 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
         if (_onCommit != null) _paper.SetRootStorage(TypedKey, true);
     }
 
-    private string TypedKey => $"{_id}_typed";
+    private string TypedKey => (_id + "_typed").Name;
 
     private void EndTypedEdit()
     {
