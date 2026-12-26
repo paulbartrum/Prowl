@@ -1,0 +1,227 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+using Prowl.Runtime.Resources;
+using Prowl.Vector;
+
+namespace Prowl.Runtime.AssetImporting;
+
+/// <summary>Adds colliders to the objects of an imported model, around the meshes they draw.</summary>
+public sealed class ColliderModelImport : IModelImportExtension
+{
+    public const string SettingsKey = "colliders";
+
+    /// <summary>The least a collider may reach past its mesh, in metres. Any less only makes more of them.</summary>
+    private const double MinError = 0.01;
+
+    /// <summary>The most a collider may reach past its mesh, in metres, so that large meshes keep their doorways.</summary>
+    private const double MaxError = 0.25;
+
+    /// <summary>The same for hulls, as part of the mesh's longest side. CoACD isn't made for less.</summary>
+    private const double MinHullError = 0.00625;
+
+    /// <summary>Hulls for this many triangles already take about half a minute.</summary>
+    private const int MaxHullTriangles = 50_000;
+
+    public string Key => SettingsKey;
+
+    public object CreateSettings() => new ColliderImportSettings();
+
+    /// <summary>One mesh at one scale. Every object drawing it like that gets the same colliders.</summary>
+    private sealed class Job(Mesh mesh, Float3x3 stretch)
+    {
+        public readonly Mesh Mesh = mesh;
+        public readonly Double3x3 Stretch = (Double3x3)stretch;
+        public Double3[] Vertices = [];
+        public int[] Indices = [];
+        public PrimitiveCollider[] Primitives = [];
+        public List<ConvexHull> Hulls = [];
+        /// <summary>The hulls as assets.</summary>
+        public readonly List<Mesh> HullMeshes = [];
+        /// <summary>Why the mesh gets a collider of its exact triangles, or null when it has the ones asked for.</summary>
+        public string? Problem;
+    }
+
+    public void OnImported(ModelImportContext context)
+    {
+        var settings = (ColliderImportSettings)context.Settings;
+        if (settings.Mode == ColliderGeneration.None) return;
+
+        var jobs = new Dictionary<(Mesh, Float3x3), Job>();
+        var targets = new List<(GameObject Target, Job Job)>();
+        foreach (GameObject node in context.Nodes)
+        {
+            // Skinned renderers change shape, so a collider can't follow them. Coarser levels of detail have left the tree.
+            MeshRenderer? renderer = node.GetComponent<MeshRenderer>();
+            if (renderer.IsNotValid() || renderer.Mesh.IsNotValid() || !IsUnder(node, context.Root)) continue;
+
+            Float3x3 stretch = node.Transform.WorldStretch;
+            if (!jobs.TryGetValue((renderer.Mesh, stretch), out Job? job))
+            {
+                jobs[(renderer.Mesh, stretch)] = job = new Job(renderer.Mesh, stretch);
+                ReadTriangles(job);
+            }
+            if (job.Indices.Length > 0) targets.Add((node, job));
+        }
+
+        if (settings.Mode == ColliderGeneration.Mesh)
+        {
+            foreach ((GameObject target, Job job) in targets) AddMeshCollider(target, job.Mesh);
+            return;
+        }
+
+        Parallel.ForEach(jobs.Values, job => Decompose(job, settings));
+
+        foreach (Job job in jobs.Values)
+            if (job.Problem != null)
+                Debug.LogWarning($"[Model] '{job.Mesh.Name}' in '{context.ModelName}' {job.Problem}, so it gets a mesh collider instead.");
+            else
+                AddHullMeshes(job, context);
+
+        foreach ((GameObject target, Job job) in targets)
+        {
+            if (job.Problem == null)
+            {
+                foreach (PrimitiveCollider primitive in job.Primitives) primitive.AddTo(target);
+                foreach (Mesh hull in job.HullMeshes) AddMeshCollider(target, hull).Convex = true;
+            }
+            else
+            {
+                AddMeshCollider(target, job.Mesh);
+            }
+        }
+    }
+
+    private static MeshCollider AddMeshCollider(GameObject target, Mesh mesh)
+    {
+        MeshCollider collider = target.AddComponent<MeshCollider>();
+        collider.Mesh = mesh;
+        return collider;
+    }
+
+    /// <summary>Makes an asset of each hull, back in the space of the mesh.</summary>
+    private static void AddHullMeshes(Job job, ModelImportContext context)
+    {
+        if (job.Hulls.Count == 0) return;
+        Double3x3 back = job.Stretch.Invert();
+        bool isMirrored = Double3x3.Determinant(job.Stretch) < 0;
+        foreach (ConvexHull hull in job.Hulls)
+        {
+            uint[] indices = Array.ConvertAll(hull.Indices, i => (uint)i);
+            if (isMirrored) Array.Reverse(indices);
+            var mesh = new Mesh
+            {
+                Name = $"{job.Mesh.Name} Hull {job.HullMeshes.Count + 1}",
+                IndexFormat = hull.Vertices.Length > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16,
+                Vertices = Array.ConvertAll(hull.Vertices, v => (Float3)(back * v)),
+                Indices = indices,
+            };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            job.HullMeshes.Add(mesh);
+            context.AddSubAsset(mesh.Name, mesh);
+        }
+    }
+
+    private static bool IsUnder(GameObject node, GameObject root)
+    {
+        for (GameObject? at = node; at.IsValid(); at = at.Parent)
+            if (at == root) return true;
+        return false;
+    }
+
+    private static void ReadTriangles(Job job)
+    {
+        Mesh mesh = job.Mesh;
+        uint[] all = mesh.Indices;
+        var indices = new List<int>(all.Length);
+        for (int i = 0; i < mesh.SubMeshCount; i++)
+        {
+            SubMeshDescriptor part = mesh.GetSubMesh(i);
+            if (part.Topology != Topology.Triangles) continue;
+            for (int k = 0; k < part.IndexCount - part.IndexCount % 3; k++) indices.Add((int)all[part.IndexStart + k]);
+        }
+        job.Indices = [.. indices];
+        job.Vertices = Array.ConvertAll(mesh.Vertices, v => (Double3)v);
+    }
+
+    private static void Decompose(Job job, ColliderImportSettings settings)
+    {
+        if (job.Indices.Length == 0) return;
+
+        // Flattened to a plane or a line, it has no volume for a collider to have a size in.
+        Double3x3 m = job.Stretch;
+        double largest = Math.Max(Double3.Length(m.C0), Math.Max(Double3.Length(m.C1), Double3.Length(m.C2)));
+        double volume = Math.Abs(Double3.Dot(m.C0, Double3.Cross(m.C1, m.C2)));
+        if (!(volume > 1e-9 * largest * largest * largest))
+        {
+            job.Problem = "is scaled to nothing on one of its axes";
+            return;
+        }
+
+        Double3 size = Size(job);
+        double maxError = Math.Max(MinError, Math.Min(settings.MaxErrorPercent / 100.0 * Double3.Length(size), MaxError));
+        int maxColliders = Math.Max(1, settings.MaxColliders);
+        if (settings.Mode == ColliderGeneration.ConvexHulls)
+            FindHulls(job, Math.Max(maxError, MinHullError * Math.Max(size.X, Math.Max(size.Y, size.Z))), maxColliders);
+        else
+            FindPrimitives(job, maxError, maxColliders);
+    }
+
+    private static void FindHulls(Job job, double maxError, int maxColliders)
+    {
+        if (job.Indices.Length / 3 > MaxHullTriangles)
+        {
+            job.Problem = $"has {job.Indices.Length / 3} triangles, over the limit of {MaxHullTriangles} for convex hulls";
+            return;
+        }
+
+        // In metres, as the error is, with any skew or stretch applied.
+        Double3[] vertices = Array.ConvertAll(job.Vertices, v => job.Stretch * v);
+        if (!CoacdDecomposition.IsWatertight(vertices, job.Indices))
+        {
+            job.Problem = "isn't watertight, which convex hulls need";
+            return;
+        }
+        job.Hulls = CoacdDecomposition.Run(vertices, job.Indices, new CoacdOptions { Threshold = maxError, ThresholdInMeshUnits = true });
+        if (job.Hulls.Count == 0) job.Problem = "is flat, so it has no convex hulls";
+        else if (job.Hulls.Count > maxColliders) job.Problem = $"needs {job.Hulls.Count} convex hulls, over the limit of {maxColliders}";
+    }
+
+    private static void FindPrimitives(Job job, double maxError, int maxColliders)
+    {
+        var options = new DecompositionOptions
+        {
+            Transform = job.Stretch,
+            MaxError = maxError,
+            MaxPrimitives = maxColliders,
+        };
+        DecompositionResult result = ConvexPrimitiveDecomposition.Run(job.Vertices, job.Indices, options);
+        job.Problem = result.Status switch
+        {
+            DecompositionStatus.TooManyPrimitives => $"needs {result.Primitives.Count} primitives, over the limit of {options.MaxPrimitives}",
+            DecompositionStatus.BudgetReached => "is too large or detailed for primitives at this accuracy",
+            _ => null,
+        };
+        if (job.Problem == null) job.Primitives = PrimitiveCollider.From(result, options);
+    }
+
+    /// <summary>The size of the drawn mesh's bounding box, in metres.</summary>
+    private static Double3 Size(Job job)
+    {
+        var min = new Double3(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        Double3 max = -min;
+        foreach (int index in job.Indices)
+        {
+            if ((uint)index >= (uint)job.Vertices.Length) continue;
+            Double3 v = job.Stretch * job.Vertices[index];
+            min = new Double3(Math.Min(min.X, v.X), Math.Min(min.Y, v.Y), Math.Min(min.Z, v.Z));
+            max = new Double3(Math.Max(max.X, v.X), Math.Max(max.Y, v.Y), Math.Max(max.Z, v.Z));
+        }
+        return max - min;
+    }
+}

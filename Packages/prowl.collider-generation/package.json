@@ -1,0 +1,10 @@
+{
+  "name": "prowl.collider-generation",
+  "displayName": "Collider Generation",
+  "description": "Colliders for imported models, made of primitives, convex hulls or the meshes themselves.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

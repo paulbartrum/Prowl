@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.ColliderGeneration.Editor",
+  "references": [
+    "Prowl.ColliderGeneration"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}
