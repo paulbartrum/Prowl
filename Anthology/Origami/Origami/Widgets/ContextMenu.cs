@@ -365,7 +365,7 @@ public static class ContextMenu
         try
         {
             for (int i = 0; i < builder.Items.Count; i++)
-                builder.Items[i].Draw(paper, id, i, font, theme, close, layer);
+                builder.Items[i].Draw(paper, id.Name, i, font, theme, close, layer);
         }
         finally
         {
@@ -412,7 +412,7 @@ public static class ContextMenu
     /// </summary>
     internal abstract class ContextItem(ContextBuilder builder)
     {
-        public abstract void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer);
+        public abstract void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer);
 
         /// <summary>Draws the leading checkmark or icon.</summary>
         protected void DrawLeadingIcon(Paper paper, int index, Scribe.FontFile font, OrigamiTheme theme, Color color, bool showCheckmark = false, IOrigamiIcon? iconDraw = null, string? iconSymbol = null)
@@ -483,7 +483,7 @@ public static class ContextMenu
         public bool Danger;
         public bool On;
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             OrigamiRamp ink = theme.Ink;
 
@@ -532,7 +532,7 @@ public static class ContextMenu
         public string Icon = "";
         public IOrigamiIcon? IconDraw;
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             using (paper.Row($"{id}_ti_{index}").Size(UnitValue.Auto, RowHeight).Padding(RowPadX, 0).Gap(RowGap)
                 .IsNotInteractable().Enter())
@@ -552,7 +552,7 @@ public static class ContextMenu
     {
         public string Text = "";
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             using (paper.Row($"{id}_h_{index}")
                 .Size(UnitValue.Auto, UnitValue.Auto)
@@ -576,7 +576,7 @@ public static class ContextMenu
         public Func<bool>? GetValue;
         public bool Enabled = true;
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             OrigamiRamp ink = theme.Ink;
 
@@ -624,7 +624,7 @@ public static class ContextMenu
     {
         public Action<Paper>? DrawContent;
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             using (paper.Column($"{id}_cu_{index}")
                 .Size(UnitValue.Auto, UnitValue.Auto)
@@ -635,7 +635,7 @@ public static class ContextMenu
 
     internal sealed class CtxSeparator(ContextBuilder builder) : ContextItem(builder)
     {
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             // .c2sep — 1px bd line, ~5px vertical margin, ~4px horizontal inset.
             paper.Box($"{id}_sep_{index}")
@@ -655,12 +655,13 @@ public static class ContextMenu
             public float RemainingTime;
         }
 
-        public override void Draw(Paper paper, PaperId id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
+        public override void Draw(Paper paper, string id, int index, Scribe.FontFile font, OrigamiTheme theme, Action close, int layer)
         {
             OrigamiRamp ink = theme.Ink;
 
             // Check if the submenu should remain open for a short time, even if not hovering.
-            OpenSubmenuState submenuState = paper.GetElementStorage(paper.CurrentParent, (id + "_submenu").Name, new OpenSubmenuState { Index = -1 });
+            PaperId submenuId = $"{id}_submenu";
+            OpenSubmenuState submenuState = paper.GetElementStorage(paper.CurrentParent, submenuId.Name, new OpenSubmenuState { Index = -1 });
             bool submenuIsOpen = submenuState.Index == index && submenuState.RemainingTime >= 0 || IsKeyOpened(index);
             bool keyOn = IsKeyHighlighted(index);
             ElementHandle rowHandle = default;
@@ -720,7 +721,7 @@ public static class ContextMenu
             if (submenuIsOpen)
             {
                 submenuState.RemainingTime -= paper.DeltaTime;
-                paper.SetElementStorage(paper.CurrentParent, (id + "_submenu").Name, submenuState);
+                paper.SetElementStorage(paper.CurrentParent, submenuId.Name, submenuState);
             }
         }
     }

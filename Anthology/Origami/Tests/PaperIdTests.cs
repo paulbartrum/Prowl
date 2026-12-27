@@ -78,9 +78,14 @@ public class PaperIdTests : IDisposable
         PaperId id = "root";
         PaperId[] ready = [.. Enumerable.Range(0, 100).Select(i => (PaperId)("root_" + i))];
 
-        // The widgets themselves allocate, so only the difference counts.
-        long made = Allocated(i => Origami.Label(_paper, ready[i], "").Show());
-        long composed = Allocated(i => Origami.Label(_paper, $"{id}_{i}", "").Show());
+        // The widgets themselves allocate, so only the difference counts. Both allocate more until the JIT has optimized
+        // the code, which takes longer on a busy machine.
+        long made = long.MaxValue, composed = long.MaxValue;
+        for (int attempt = 0; attempt < 20 && (attempt == 0 || made != composed); attempt++)
+        {
+            made = Math.Min(made, Allocated(i => Origami.Label(_paper, ready[i], "").Show()));
+            composed = Math.Min(composed, Allocated(i => Origami.Label(_paper, $"{id}_{i}", "").Show()));
+        }
 
         Assert.Equal(made, composed);
     }

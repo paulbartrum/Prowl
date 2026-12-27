@@ -28,6 +28,8 @@ public class PaperIdTests
         AssertName($"{text.AsSpan()}{new string('z', 300)}", $"a{new string('z', 300)}");
         AssertName($"{missing}", "");
         AssertName(nested + "_c", "a_b_c");
+        AssertName($"{default(PaperId)}{nested}{default(PaperId)}_{nested}", "a_b_a_b");
+        AssertName(default(PaperId) + "_c", "_c");
     }
 
     [Fact]
@@ -94,7 +96,45 @@ public class PaperIdTests
         paper.EndFrame();
     }
 
-    private static void AssertName(PaperId id, string expected) => Assert.Equal(expected, id.Name);
+    [Fact]
+    public void Elements_are_the_same_however_their_id_was_put_together()
+    {
+        Paper paper = NewPaper();
+        PaperId nested = $"{"some"}_long";
+        PaperId[] ids = ["some_long_name_12", $"{nested}_name_{12}", nested + "_name" + "_12", $"{"some_lon"}{"g_name_12"}"];
+        var elements = new HashSet<int>();
+
+        foreach (PaperId id in ids)
+        {
+            paper.BeginFrame(0);
+            paper.PushID(id);
+            elements.Add(paper.Box(id).Handle.Data.ID);
+            paper.PopID();
+            paper.EndFrame();
+        }
+
+        Assert.Single(elements);
+    }
+
+    [Fact]
+    public void Similar_names_have_different_hashes()
+    {
+        var hashes = new HashSet<int>();
+        for (int i = 0; i < 100; i++)
+            for (int j = 0; j < 100; j++)
+                hashes.Add(((PaperId)$"{i}_{j}").GetHashCode());
+
+        // Ten thousand random 32-bit numbers have a pair in common about once in a hundred times.
+        Assert.InRange(hashes.Count, 9_998, 10_000);
+    }
+
+    // Also checks the hash, which has to be that of the whole name.
+    private static void AssertName(PaperId id, string expected)
+    {
+        Assert.Equal(expected, id.Name);
+        Assert.Equal(expected, id);
+        Assert.Equal(((PaperId)expected).GetHashCode(), id.GetHashCode());
+    }
 
     private static Paper NewPaper() => new(new Renderer(), 100, 100, new FontAtlasSettings());
 

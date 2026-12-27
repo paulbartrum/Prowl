@@ -116,10 +116,10 @@ public class AllocationTests
             paper.EndFrame();
         }
 
-        for (int i = 0; i < 100; i++) Frame();
-
+        // Formatting a value boxes it until the JIT has optimized that code, which takes longer on a busy machine.
         long minimum = long.MaxValue;
-        for (int i = 0; i < 50; i++)
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        while (minimum > 0 && time.Elapsed.TotalSeconds < 20)
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             Frame();

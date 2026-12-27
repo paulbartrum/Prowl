@@ -26,7 +26,7 @@ namespace Prowl.OrigamiUI;
 /// </summary>
 public abstract class FieldDrawer
 {
-    public abstract void Draw(Paper paper, PaperId id, object? value, Type fieldType,
+    public abstract void Draw(Paper paper, string id, object? value, Type fieldType,
         Action<object?> onChange, int depth);
 }
 
@@ -65,16 +65,16 @@ public sealed class FieldDrawerRegistry
 public abstract class AttributeHandler
 {
     /// <summary>Called before the field is drawn. Return false to skip the field entirely.</summary>
-    public virtual bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr,
+    public virtual bool OnBeforeDraw(Paper paper, string id, Attribute attr,
         FieldInfo field, object target, int depth) => true;
 
     /// <summary>Called instead of the default drawer. Return true if handled.</summary>
-    public virtual bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
+    public virtual bool OnDraw(Paper paper, string id, string label, Attribute attr,
         FieldInfo field, object target, Action<object?> onChange, int depth) => false;
 
     /// <summary>Called after the field is drawn. Pairs with every <see cref="OnBeforeDraw"/> that returned
     /// true, even when a later handler skips the field, so a scope opened there can always be closed.</summary>
-    public virtual void OnAfterDraw(Paper paper, PaperId id, Attribute attr,
+    public virtual void OnAfterDraw(Paper paper, string id, Attribute attr,
         FieldInfo field, object target, int depth)
     { }
 }
@@ -104,7 +104,7 @@ public sealed class AttributeHandlerRegistry
 public abstract class CustomObjectEditor
 {
     /// <summary>Draws the object. Call <paramref name="onChange"/> after changing it, so the change reaches the root target.</summary>
-    public abstract void OnGUI(Paper paper, PaperId id, object target, Action<object?> onChange);
+    public abstract void OnGUI(Paper paper, string id, object target, Action<object?> onChange);
 }
 
 /// <summary>Registry mapping types to their CustomObjectEditor.</summary>
@@ -190,7 +190,7 @@ public sealed class PropertyGridConfig
     /// Draws a type picker for polymorphic fields (abstract/interface).
     /// Parameters: (paper, id, baseType, currentValue, onChange).
     /// </summary>
-    public Action<Paper, PaperId, Type, object?, Action<object?>>? DrawTypePicker;
+    public Action<Paper, string, Type, object?, Action<object?>>? DrawTypePicker;
 
     /// <summary>
     /// Fallback for drawing a field when no FieldDrawer is registered.
@@ -198,7 +198,7 @@ public sealed class PropertyGridConfig
     /// Parameters: (paper, id, label, fieldType, value, onChange, depth).
     /// Return true if handled.
     /// </summary>
-    public Func<Paper, PaperId, string, Type, object?, Action<object?>, int, bool>? FallbackFieldDrawer;
+    public Func<Paper, string, string, Type, object?, Action<object?>, int, bool>? FallbackFieldDrawer;
 
     /// <summary>
     /// True when the host has a single-control editor for this type (e.g. AssetRef, EngineObject,
@@ -361,7 +361,7 @@ public static class PropertyGridRenderer
                 for (; begun < attrs.Length; begun++)
                 {
                     AttributeHandler? handler = config.Handlers.GetHandler(attrs[begun].GetType());
-                    if (handler != null && !handler.OnBeforeDraw(paper, fieldId, attrs[begun], field, representative, depth))
+                    if (handler != null && !handler.OnBeforeDraw(paper, fieldId.Name, attrs[begun], field, representative, depth))
                         break;
                 }
 
@@ -379,7 +379,7 @@ public static class PropertyGridRenderer
                         {
                             string label = meta.Label;
                             s_isMixedField = isMixed;
-                            bool h = handler.OnDraw(paper, fieldId, label, attr, field, representative, applyAll, depth);
+                            bool h = handler.OnDraw(paper, fieldId.Name, label, attr, field, representative, applyAll, depth);
                             s_isMixedField = false;
                             if (h) { handled = true; break; }
                         }
@@ -397,7 +397,7 @@ public static class PropertyGridRenderer
 
                 // Post-draw attribute handlers: exactly the ones that began, so a hidden field still closes their scopes
                 for (int a = 0; a < begun; a++)
-                    config.Handlers.GetHandler(attrs[a].GetType())?.OnAfterDraw(paper, fieldId, attrs[a], field, representative, depth);
+                    config.Handlers.GetHandler(attrs[a].GetType())?.OnAfterDraw(paper, fieldId.Name, attrs[a], field, representative, depth);
             }
 
             // [Button] methods (invoked on every target)
@@ -443,7 +443,7 @@ public static class PropertyGridRenderer
         FieldDrawer? drawer = config.Drawers.GetDrawer(fieldType);
         if (drawer == null && config.FallbackFieldDrawer != null)
         {
-            if (config.FallbackFieldDrawer(paper, id, label, fieldType, value, onChange, depth))
+            if (config.FallbackFieldDrawer(paper, id.Name, label, fieldType, value, onChange, depth))
                 return;
         }
 
@@ -545,7 +545,7 @@ public static class PropertyGridRenderer
         FieldDrawer? drawer = config.Drawers.GetDrawer(fieldType);
         if (drawer != null)
         {
-            drawer.Draw(paper, id, value, fieldType, onChange, depth);
+            drawer.Draw(paper, id.Name, value, fieldType, onChange, depth);
             return;
         }
 
@@ -554,7 +554,7 @@ public static class PropertyGridRenderer
         // types render as a dead read-only label. The label is empty because the caller (collection /
         // dictionary row) already draws the index/key label.
         if (config.FallbackFieldDrawer != null &&
-            config.FallbackFieldDrawer(paper, id, "", fieldType, value, onChange, depth))
+            config.FallbackFieldDrawer(paper, id.Name, "", fieldType, value, onChange, depth))
             return;
 
         // 2. Enums
@@ -932,13 +932,19 @@ public static class PropertyGridRenderer
                         int capIdx = i;
                         CustomObjectEditor? customEd = elem != null ? config.CustomEditors.GetEditor(elem.GetType()) : null;
                         if (customEd != null)
-                            customEd.OnGUI(paper, $"{id}_nce_{sk}", elem!, changed => { list[capIdx] = changed; onChange(list); });
+                        {
+                            PaperId customId = $"{id}_nce_{sk}";
+                            customEd.OnGUI(paper, customId.Name, elem!, changed => { list[capIdx] = changed; onChange(list); });
+                        }
                         else if (elem != null)
                             Draw(paper, $"{id}_nbf_{sk}", elem, config, changed => { list[capIdx] = changed; onChange(list); }, null, depth + 1);
                         else
+                        {
                             // Null element: a type picker to assign / instantiate a value.
+                            PaperId pickerId = $"{id}_np_{sk}";
                             using (paper.Row($"{id}_npw_{sk}").Width(st).Height(UnitValue.Auto).Padding(m.SpacingLarge, m.PaddingSmall).Enter())
-                                config.DrawTypePicker?.Invoke(paper, $"{id}_np_{sk}", elementType, null, v => { list[capIdx] = v; onChange(list); });
+                                config.DrawTypePicker?.Invoke(paper, pickerId.Name, elementType, null, v => { list[capIdx] = v; onChange(list); });
+                        }
                     }
                 }
             }
@@ -1012,8 +1018,9 @@ public static class PropertyGridRenderer
 
         Origami.Foldout(paper, $"{id}_fold", actualType.Name).DefaultExpanded(config.ExpandByDefault).Body(() =>
         {
+            PaperId pickerId = $"{id}_pick";
             if (declaredType.IsAbstract || declaredType.IsInterface)
-                config.DrawTypePicker?.Invoke(paper, $"{id}_pick", declaredType, value, onChange);
+                config.DrawTypePicker?.Invoke(paper, pickerId.Name, declaredType, value, onChange);
 
             Draw(paper, $"{id}_inner", value, config, changed =>
             {
@@ -1029,10 +1036,12 @@ public static class PropertyGridRenderer
 
         Origami.Foldout(paper, $"{id}_fold", value.GetType().Name).DefaultExpanded(config.ExpandByDefault).Body(() =>
         {
+            PaperId pickerId = $"{id}_pick";
             if (declaredType.IsAbstract || declaredType.IsInterface)
-                config.DrawTypePicker?.Invoke(paper, $"{id}_pick", declaredType, value, onChange);
+                config.DrawTypePicker?.Invoke(paper, pickerId.Name, declaredType, value, onChange);
 
-            editor.OnGUI(paper, $"{id}_custom", value, changed =>
+            PaperId customId = $"{id}_custom";
+            editor.OnGUI(paper, customId.Name, value, changed =>
             {
                 if (value.GetType().IsValueType) onChange(changed); else onChange(value);
             });
@@ -1065,7 +1074,8 @@ public static class PropertyGridRenderer
             }
             else
             {
-                config.DrawTypePicker?.Invoke(paper, $"{id}_pick", fieldType, null, onChange);
+                PaperId pickerId = $"{id}_pick";
+                config.DrawTypePicker?.Invoke(paper, pickerId.Name, fieldType, null, onChange);
             }
         }
     }

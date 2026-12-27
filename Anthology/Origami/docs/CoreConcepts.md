@@ -134,7 +134,7 @@ your own `FieldDrawer` for a custom type to make the property grid render it aut
 ```csharp
 public class MyAssetDrawer : FieldDrawer
 {
-    public override void Draw(Paper paper, PaperId id, object? value, Type fieldType,
+    public override void Draw(Paper paper, string id, object? value, Type fieldType,
         Action<object?> onChange, int depth)
         => Origami.TextField(paper, id, ((MyAsset?)value)?.Name ?? "", _ => { }).Show();
 }

@@ -883,7 +883,7 @@ public partial class Paper
     {
         if (id.IsDefault) throw new ArgumentException("An element needs an ID.", nameof(id));
 
-        return Box(id.Name, 0, 0);
+        return CreateBox(id, 0, 0);
     }
 
     /// <summary>
@@ -897,13 +897,18 @@ public partial class Paper
     {
         ArgumentNullException.ThrowIfNull(stringID);
 
-        int storageHash = HashCode.Combine(CurrentParent.Data.ID, _idStack.Peek(), stringID, intID, lineID);
+        return CreateBox(stringID, intID, lineID);
+    }
+
+    private ElementBuilder CreateBox(PaperId id, int intID, int lineID)
+    {
+        int storageHash = HashCode.Combine(CurrentParent.Data.ID, _idStack.Peek(), id.GetHashCode(), intID, lineID);
 
         if (!_createdElements.Add(storageHash))
-            throw new Exception($"Element already exists with this ID: {stringID}:{intID}:{lineID} = {storageHash} Parent: {CurrentParent.Data.ID}\nPlease use a different ID.");
+            throw new Exception($"Element already exists with this ID: {id.Name}:{intID}:{lineID} = {storageHash} Parent: {CurrentParent.Data.ID}\nPlease use a different ID.");
 
         ElementHandle handle = CreateElement(storageHash);
-        handle.Data.Key = stringID;
+        handle.Data._keyId = id;
 
         ElementBuilder builder;
         if (_builderCount < _builders.Count)
@@ -1075,7 +1080,9 @@ public partial class Paper
     /// </summary>
     public void PushID(string id)
     {
-        PushID(id.GetHashCode());
+        ArgumentNullException.ThrowIfNull(id);
+
+        PushID((PaperId)id);
     }
 
     /// <summary>
@@ -1083,7 +1090,7 @@ public partial class Paper
     /// </summary>
     public void PushID(PaperId id)
     {
-        PushID(id.Name);
+        PushID(id.GetHashCode());
     }
 
     /// <summary>

@@ -920,7 +920,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
     // Draws an uppercase section header above the field it's attached to, then lets the field draw.
     private sealed class HeaderHandler : AttributeHandler
     {
-        public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, System.Reflection.FieldInfo field, object target, int depth)
+        public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, System.Reflection.FieldInfo field, object target, int depth)
         {
             var h = (HeaderAttribute)attr;
             var theme = Origami.Current;
@@ -937,7 +937,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
     // Replaces a [Range] float's control with a slider, keeping the grid's label column.
     private sealed class RangeHandler : AttributeHandler
     {
-        public override bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
+        public override bool OnDraw(Paper paper, string id, string label, Attribute attr,
             System.Reflection.FieldInfo field, object target, Action<object?> onChange, int depth)
         {
             var r = (RangeAttribute)attr;

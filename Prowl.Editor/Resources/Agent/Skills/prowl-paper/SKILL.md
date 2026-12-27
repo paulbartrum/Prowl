@@ -29,6 +29,7 @@ using TextAlignment = Prowl.PaperUI.TextAlignment;   // Prowl.Scribe has one too
 - `paper.Box(string id, int intId = 0)`, `Row(...)`, `Column(...)`, `Grid(...)`, `Overlay(...)` return a fluent builder.
 - The real id hashes the parent's id, the `PushID` scope, the string, the int and **the caller's line number**. The same id twice in one frame throws "Element already exists with this ID".
 - In a loop, pass the index: `paper.Box("row", i)`.
+- An interpolated string becomes a `PaperId`, which allocates nothing once its name has been used: `paper.Box($"{id}_row")`. It leaves out the int and the line number, so it must differ from every other `PaperId` under the same parent.
 - A helper method that calls `paper.Box("button")` collides when called twice under one parent, since the line is the same. Give it an `int id` parameter or vary the string.
 - **Every component's `OnGui` shares one Paper at the root**, so two instances of the same component collide. Wrap the body in `paper.PushID(InstanceID)` and `paper.PopID()`.
 - Hover, focus, storage and transitions follow the id across frames. An id built from a changing value loses all of them.

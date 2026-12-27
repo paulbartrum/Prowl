@@ -19,7 +19,8 @@ public struct ElementData
 {
     public int ID;
     /// <summary> The string the element was created with, which <see cref="ID"/> is partly hashed from. Null for the root or elements created directly with CreateElement. </summary>
-    public string? Key;
+    public readonly string? Key => _keyId.IsDefault ? null : _keyId.Name;
+    internal PaperId _keyId;
 
     // Events
     public bool IsFocusable;

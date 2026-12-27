@@ -9,32 +9,37 @@ namespace Prowl.PaperUI;
 
 /// <summary>
 /// Identifies an element among its siblings. Converts from a string, and an interpolated string such as
-/// <c>$"{id}_row_{i}"</c> passed as a PaperId builds its name without allocating, once the same name has been
-/// used recently on the same thread.
+/// <c>$"{id}_row_{i}"</c> passed as a PaperId doesn't allocate, once the same ID has been used recently on the
+/// same thread. The full name is only put together when something reads it.
 /// </summary>
 [InterpolatedStringHandler]
 public struct PaperId : IEquatable<PaperId>
 {
+    // The text is _name followed by _suffix. The last piece is kept apart, because joining the two takes a lookup
+    // that most IDs never need.
     private string? _name;
+    private string? _suffix;
 
-    // Hash of the characters of _name, so appending doesn't have to read them again. Zero until it is needed.
-    private uint _hash;
+    // Hash of the whole text, however it is split up.
+    private ulong _hash;
 
     /// <summary>Starts an interpolated ID. Called by the compiler.</summary>
     public PaperId(int literalLength, int formattedCount)
     {
         _name = "";
+        _suffix = null;
         _hash = 0;
     }
 
     private PaperId(string? name)
     {
         _name = name;
-        _hash = 0;
+        _suffix = null;
+        _hash = Hash(0, name.AsSpan());
     }
 
     /// <summary>The text of the ID, or empty for a default ID.</summary>
-    public readonly string Name => _name ?? "";
+    public readonly string Name => _suffix is null ? _name ?? "" : NameCache.Concat(_name!, _suffix.AsSpan(), _hash);
 
     /// <summary>Whether this is a default ID, which can't be given to an element.</summary>
     public readonly bool IsDefault => _name is null;
@@ -51,9 +56,11 @@ public struct PaperId : IEquatable<PaperId>
     public static bool operator ==(PaperId left, PaperId right) => left.Equals(right);
     public static bool operator !=(PaperId left, PaperId right) => !left.Equals(right);
 
-    public readonly bool Equals(PaperId other) => string.Equals(_name, other._name, StringComparison.Ordinal);
+    public readonly bool Equals(PaperId other)
+        => _hash == other._hash && IsDefault == other.IsDefault && string.Equals(Name, other.Name, StringComparison.Ordinal);
+
     public override readonly bool Equals(object? obj) => obj is PaperId other && Equals(other);
-    public override readonly int GetHashCode() => _name?.GetHashCode() ?? 0;
+    public override readonly int GetHashCode() => Fold(_hash);
     public override readonly string ToString() => Name;
 
     #region Interpolation
@@ -62,7 +69,13 @@ public struct PaperId : IEquatable<PaperId>
 
     public void AppendFormatted(string? value) => Append(value);
 
-    public void AppendFormatted(PaperId value) => Append(value._name);
+    public void AppendFormatted(PaperId value)
+    {
+        if (value.IsDefault) return;
+
+        if (_name is null or "") this = value;
+        else Append(value.Name);
+    }
 
     public void AppendFormatted(ReadOnlySpan<char> value) => Append(value, null);
 
@@ -110,16 +123,54 @@ public struct PaperId : IEquatable<PaperId>
         _name ??= "";
         if (text.IsEmpty) return;
 
+        ulong hash = Hash(_hash, text);
         if (_name.Length == 0 && whole != null)
         {
             _name = whole;
-            _hash = 0;
-            return;
+        }
+        else
+        {
+            _name = Name;
+            _suffix = whole;
+            if (whole == null) _name = NameCache.Concat(_name, text, hash);
         }
 
-        if (_hash == 0) _hash = NameCache.Hash(NameCache.EmptyHash, _name.AsSpan());
-        _hash = NameCache.Hash(_hash, text);
-        _name = NameCache.Concat(_name, text, _hash);
+        _hash = hash;
+    }
+
+    /// <summary>
+    /// Continues a hash with more text. The result is the same however the text is split up. Each character is a
+    /// digit of a number in base P, so four can be worked out at once.
+    /// </summary>
+    private static ulong Hash(ulong hash, ReadOnlySpan<char> text)
+    {
+        const ulong P = 0x9E3779B97F4A7C15;
+        const ulong P2 = unchecked(P * P);
+        const ulong P3 = unchecked(P2 * P);
+        const ulong P4 = unchecked(P3 * P);
+
+        unchecked
+        {
+            while (text.Length >= 4)
+            {
+                hash = hash * P4 + (text[0] + 1ul) * P3 + (text[1] + 1ul) * P2 + (text[2] + 1ul) * P + (text[3] + 1ul);
+                text = text[4..];
+            }
+
+            foreach (char c in text)
+                hash = hash * P + (c + 1ul);
+            return hash;
+        }
+    }
+
+    // Mixes the high bits into the low ones, which on their own only depend on the low bits of the characters.
+    private static int Fold(ulong hash)
+    {
+        unchecked
+        {
+            hash = (hash ^ (hash >> 32)) * 0xD6E8FEB86659FD93;
+            return (int)(hash ^ (hash >> 32));
+        }
     }
 
     /// <summary>
@@ -128,66 +179,62 @@ public struct PaperId : IEquatable<PaperId>
     /// </summary>
     private static class NameCache
     {
-        public const uint EmptyHash = 2166136261;
-
         // Names are kept in sets picked by hash, newest first. The number of sets is a power of two.
         private const int SetSize = 8;
         private const int InitialSets = 512;
         private const int MaxSets = 8192;
 
-        [ThreadStatic] private static string?[]? s_names;
+        [ThreadStatic] private static Entry[]? s_names;
 
-        // FNV-1a.
-        public static uint Hash(uint hash, ReadOnlySpan<char> text)
+        private struct Entry
         {
-            foreach (char c in text)
-                hash = (hash ^ c) * 16777619;
-            return hash;
+            public ulong Hash;
+            public string? Name;
         }
 
         /// <summary>Joins two strings. The hash is that of the result.</summary>
-        public static string Concat(string prefix, ReadOnlySpan<char> suffix, uint hash)
+        public static string Concat(string prefix, ReadOnlySpan<char> suffix, ulong hash)
         {
-            string?[] names = s_names ??= new string?[InitialSets * SetSize];
-            foreach (string? name in SetOf(names, hash))
+            Entry[] names = s_names ??= new Entry[InitialSets * SetSize];
+            foreach (ref readonly Entry entry in SetOf(names, hash))
             {
-                if (name == null) break;
-                if (name.Length == prefix.Length + suffix.Length
+                if (entry.Name is not string name) break;
+                if (entry.Hash == hash
+                    && name.Length == prefix.Length + suffix.Length
                     && name.AsSpan(prefix.Length).SequenceEqual(suffix)
                     && name.AsSpan(0, prefix.Length).SequenceEqual(prefix.AsSpan()))
                     return name;
             }
 
-            if (SetOf(names, hash)[SetSize - 1] != null && names.Length < MaxSets * SetSize)
+            if (SetOf(names, hash)[SetSize - 1].Name != null && names.Length < MaxSets * SetSize)
                 names = s_names = Grow(names);
 
             string added = string.Concat(prefix.AsSpan(), suffix);
-            Add(names, added, hash);
+            Add(names, new Entry { Hash = hash, Name = added });
             return added;
         }
 
-        private static Span<string?> SetOf(string?[] names, uint hash)
+        private static Span<Entry> SetOf(Entry[] names, ulong hash)
         {
             int sets = names.Length / SetSize;
-            return names.AsSpan((int)((hash ^ (hash >> 16)) & (uint)(sets - 1)) * SetSize, SetSize);
+            return names.AsSpan((Fold(hash) & (sets - 1)) * SetSize, SetSize);
         }
 
         // Drops the oldest name of the set if it is full.
-        private static void Add(string?[] names, string name, uint hash)
+        private static void Add(Entry[] names, Entry entry)
         {
-            Span<string?> set = SetOf(names, hash);
+            Span<Entry> set = SetOf(names, entry.Hash);
             set[..(SetSize - 1)].CopyTo(set[1..]);
-            set[0] = name;
+            set[0] = entry;
         }
 
-        private static string?[] Grow(string?[] names)
+        private static Entry[] Grow(Entry[] names)
         {
-            string?[] larger = new string?[names.Length * 2];
+            Entry[] larger = new Entry[names.Length * 2];
             // Backwards, so that the newest names of a set are again first.
             for (int i = names.Length - 1; i >= 0; i--)
             {
-                if (names[i] is string name)
-                    Add(larger, name, Hash(EmptyHash, name.AsSpan()));
+                if (names[i].Name != null) Add(larger, names[i]);
             }
 
             return larger;
