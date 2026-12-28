@@ -21,7 +21,7 @@ namespace Prowl.Editor.GUI;
 /// <summary>[Header("text")] - draws a header label above the field.</summary>
 public class HeaderAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         var header = (HeaderAttribute)attr;
         OrigamiUI.Origami.Header(paper, $"{id}_header", header.Text).Show();
@@ -32,7 +32,7 @@ public class HeaderAttributeHandler : OrigamiUI.AttributeHandler
 /// <summary>[Space] or [Space(height)] - draws vertical spacing above the field.</summary>
 public class SpaceAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         var space = (SpaceAttribute)attr;
         paper.Box($"{id}_space").Height(space.Height);
@@ -43,7 +43,7 @@ public class SpaceAttributeHandler : OrigamiUI.AttributeHandler
 /// <summary>[ShowIf("memberName")] - hides the field if the named bool member is false.</summary>
 public class ShowIfAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         var showIf = (ShowIfAttribute)attr;
         Type type = target.GetType();
@@ -134,7 +134,7 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
         }
     }
 
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         bool disabled = !EvaluateCondition(((EnableIfAttribute)attr).ConditionMember, target);
         IDisposable? scope = null;
@@ -147,7 +147,7 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
         return true;
     }
 
-    public override void OnAfterDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override void OnAfterDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         if (s_scopes == null || s_scopes.Count == 0) return;
         IDisposable? scope = s_scopes.Pop();
@@ -160,12 +160,12 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
 /// <summary>[InspectorName("label")] - overrides the field's display label.</summary>
 public class InspectorNameAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
+    public override bool OnDraw(Paper paper, string id, string label, Attribute attr,
         FieldInfo field, object target, Action<object?> onChange, int depth)
     {
         // Nothing type-specific here: an enum's member names come from the field drawer
         // registered for its type, which DrawField resolves like any other.
-        PropertyGridUtils.DrawField(paper, id.Name, PropertyGridUtils.ResolveDisplayName((InspectorNameAttribute)attr, field.Name),
+        PropertyGridUtils.DrawField(paper, id, PropertyGridUtils.ResolveDisplayName((InspectorNameAttribute)attr, field.Name),
             field.FieldType, field.GetValue(target), onChange, depth);
         return true;
     }
@@ -175,13 +175,13 @@ public class InspectorNameAttributeHandler : OrigamiUI.AttributeHandler
 /// <summary>[ReadOnly] - makes the field non-editable.</summary>
 public class ReadOnlyAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         OrigamiUI.Origami.BeginReadOnly();
         return true;
     }
 
-    public override void OnAfterDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override void OnAfterDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         OrigamiUI.Origami.EndReadOnly();
     }
@@ -192,7 +192,7 @@ public class ReadOnlyAttributeHandler : OrigamiUI.AttributeHandler
 /// RangeSliderDrawer.</summary>
 public class RangeAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
+    public override bool OnDraw(Paper paper, string id, string label, Attribute attr,
         FieldInfo field, object target, Action<object?> onChange, int depth)
     {
         Type type = field.FieldType;
@@ -205,7 +205,7 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
         {
             // The grid makes a numeric field's label a drag-scrubber that writes straight through
             // onChange, so the bounds have to be enforced here rather than by the slider alone.
-            PropertyGridUtils.DrawField(paper, id.Name, label, type, field.GetValue(target),
+            PropertyGridUtils.DrawField(paper, id, label, type, field.GetValue(target),
                 v => onChange(RangeAttribute.Clamp(v, range, type)), depth);
         }
         finally
@@ -222,7 +222,7 @@ public class TooltipAttributeHandler : OrigamiUI.AttributeHandler
 {
     private readonly Stack<IDisposable> _scopes = new();
 
-    public override bool OnBeforeDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override bool OnBeforeDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         var tooltip = (TooltipAttribute)attr;
         _scopes.Push(paper.Column($"{id}_tip").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
@@ -230,7 +230,7 @@ public class TooltipAttributeHandler : OrigamiUI.AttributeHandler
         return true;
     }
 
-    public override void OnAfterDraw(Paper paper, PaperId id, Attribute attr, FieldInfo field, object target, int depth)
+    public override void OnAfterDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
         if (_scopes.Count > 0)
             _scopes.Pop().Dispose();
@@ -240,7 +240,7 @@ public class TooltipAttributeHandler : OrigamiUI.AttributeHandler
 /// <summary>[TextArea(min, max)] - replaces string field with a multiline text area.</summary>
 public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
 {
-    public override bool OnDraw(Paper paper, PaperId id, string label, Attribute attr,
+    public override bool OnDraw(Paper paper, string id, string label, Attribute attr,
         FieldInfo field, object target, Action<object?> onChange, int depth)
     {
         var textArea = (TextAreaAttribute)attr;

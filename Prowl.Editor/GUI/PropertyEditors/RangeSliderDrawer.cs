@@ -41,7 +41,7 @@ public sealed class RangeSliderDrawer : OrigamiUI.FieldDrawer
         }
     }
 
-    public override void Draw(Paper paper, PaperId id, object? value, Type type,
+    public override void Draw(Paper paper, string id, object? value, Type type,
         Action<object?> onChange, int depth)
     {
         // Consume on read: one publish draws one slider, so a range can never bleed into the next

@@ -33,7 +33,7 @@ public sealed class InspectorNameEnumDrawer : OrigamiUI.FieldDrawer
             drawers.Register(type, s_instance);
     }
 
-    public override void Draw(Paper paper, PaperId id, object? value, Type type,
+    public override void Draw(Paper paper, string id, object? value, Type type,
         Action<object?> onChange, int depth)
     {
         object current = value ?? Enum.GetValues(type).GetValue(0)!;

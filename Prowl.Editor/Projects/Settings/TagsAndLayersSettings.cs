@@ -240,7 +240,7 @@ public class TagsAndLayersSettings : ProjectSettingsBase
 /// <summary>Draws a <see cref="SortingLayer"/> field as a dropdown of the project's sorting layers.</summary>
 public sealed class SortingLayerDrawer : OrigamiUI.FieldDrawer
 {
-    public override void Draw(Paper paper, PaperId id, object? value, Type type, Action<object?> onChange, int depth)
+    public override void Draw(Paper paper, string id, object? value, Type type, Action<object?> onChange, int depth)
     {
         SortingLayer current = value is SortingLayer layer ? layer : SortingLayer.Default;
         List<SortingLayer> values = [];

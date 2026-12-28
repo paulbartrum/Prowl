@@ -327,7 +327,7 @@ public partial class EditorApplication : Game
             PropertyEditor? editor = EditorRegistries.GetPropertyEditor(fieldType);
             if (editor != null)
             {
-                editor.OnGUI(paper, id.Name, label, value, onChange, depth);
+                editor.OnGUI(paper, id, label, value, onChange, depth);
                 return true;
             }
             return false;
