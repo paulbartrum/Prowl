@@ -176,10 +176,15 @@ public class EditorAssetBackend : AssetBackend
         ScriptAssemblyManager.CompileFinished += OnCompileFinished;
     }
 
-    /// <summary>Re-scans the files held back for an importer once new code has loaded, which may have registered it.</summary>
+    /// <summary>
+    /// Re-scans the files held back for an importer once new code has loaded, which may have registered it, and lets
+    /// failed imports be tried again, as it may have fixed their importers.
+    /// </summary>
     private void OnCompileFinished(ScriptAssemblyManager.CompileReport report)
     {
-        if (!report.Reloaded || !_awaitingImporter || Instance != this) return;
+        if (!report.Reloaded || Instance != this) return;
+        foreach (AssetEntry entry in _guidToEntry.Values) entry.FailedSourceTicks = 0;
+        if (!_awaitingImporter) return;
         _awaitingImporter = false;
         Refresh();
     }
@@ -320,7 +325,10 @@ public class EditorAssetBackend : AssetBackend
         if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
         // Nothing can import it until its importer is registered, so there is nothing for the main thread to do.
         if (HasUnregisteredImporter(entry)) return false;
-        if (entry.NeedsReimport || !File.Exists(GetCachePath(assetId))) return true;
+        if (!File.Exists(GetCachePath(assetId))) return true;
+        // It would only fail again, once for every sub-asset that loads, so they use what the last good import left.
+        if (entry.FailedSourceTicks != 0 && entry.FailedSourceTicks == SourceTicks(entry)) return false;
+        if (entry.NeedsReimport) return true;
 
         AssetImporter? importer = ImporterOf(entry);
         return (importer != null && importer.Version != entry.ImporterVersion) || IsSourceNewerThanImport(entry);
@@ -816,13 +824,78 @@ public class EditorAssetBackend : AssetBackend
         return imported;
     }
 
+    /// <summary>
+    /// One import on its way through <see cref="PrepareImport"/>, <see cref="ExecuteImport"/> and
+    /// <see cref="CommitImport"/>. It carries everything the middle stage needs, so that stage never reads the entry,
+    /// which belongs to the main thread.
+    /// </summary>
+    private sealed class ImportJob
+    {
+        public required AssetEntry Entry;
+        public required AssetImporter Importer;
+        public required int ImporterVersion;
+        public required Importers.ImportContext Context;
+
+        /// <summary>The asset's path when the import was prepared.</summary>
+        public required string AssetPath;
+
+        /// <summary>The source's write time from before it was read, so a change made while the import runs still reads as newer.</summary>
+        public required long SourceTicks;
+
+        /// <summary>Whether the importer reported success, which it may do without producing an object.</summary>
+        public bool Succeeded;
+
+        /// <summary>Whether everything the importer produced was written out, ready to be moved into the cache.</summary>
+        public bool Written;
+
+        public WrittenAsset? Main;
+        public readonly List<WrittenAsset> Subs = [];
+    }
+
+    /// <summary>An imported object written to a temp file beside the cache file it will replace.</summary>
+    private sealed record WrittenAsset(Guid Guid, Asset Asset, string TempPath, DependencySerializationContext References);
+
+    /// <summary>Takes an entry through every stage of an import. Returns whether it now has a newly imported asset.</summary>
     private bool RunImportCore(AssetEntry entry, bool requested)
+    {
+        ImportJob? job = null;
+        try
+        {
+            job = PrepareImport(entry, requested);
+            if (job == null) return false;
+
+            ExecuteImport(job);
+            return CommitImport(job);
+        }
+        catch (Exception ex)
+        {
+            Runtime.Debug.LogException($"Import failed for '{entry.Path}'", ex);
+            // Keep NeedsReimport true so file changes will trigger a retry.
+            // Only clear the timestamp so next scan detects the file as changed.
+            entry.LastModifiedTicks = 0;
+            return false;
+        }
+        finally
+        {
+            if (job != null)
+            {
+                entry.FailedSourceTicks = job.Succeeded ? 0 : job.SourceTicks;
+                DeleteTempFiles(job);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The first stage of an import: picks the importer and reads the settings. Main thread only. Null when there is
+    /// nothing to import, or no importer to do it yet.
+    /// </summary>
+    private ImportJob? PrepareImport(AssetEntry entry, bool requested)
     {
         string absolutePath = _project.GetAbsolutePath(entry.Path);
         if (!File.Exists(absolutePath))
         {
             entry.NeedsReimport = false;
-            return false;
+            return null;
         }
 
         // An importer that is not registered may only be missing until the scripts or packages that register it load,
@@ -833,189 +906,200 @@ public class EditorAssetBackend : AssetBackend
             _awaitingImporter = true;
             Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': not imported until {entry.ImporterType} is registered");
             entry.NeedsReimport = false;
+            return null;
+        }
+
+        AdoptExtensionImporter(entry);
+
+        // A reimport the user asked for, of an entry whose importer is not registered: fall back to the
+        // extension-based lookup.
+        AssetImporter? resolved = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        if (resolved == null)
+        {
+            string ext = Path.GetExtension(entry.Path);
+            string freshName = EditorRegistries.GetImporterTypeName(ext);
+            if (freshName != entry.ImporterType)
+            {
+                Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': updating stale ImporterType '{entry.ImporterType}' -> '{freshName}'");
+                entry.ImporterType = freshName;
+                resolved = EditorRegistries.CreateImporterByName(freshName);
+            }
+        }
+
+        AssetImporter importer = resolved ?? new DefaultImporter();
+        Runtime.Debug.Log($"[AssetDatabase] Importing '{entry.Path}' via {importer.GetType().Name}");
+
+        // Read settings from .meta, merge with importer defaults for any missing keys
+        EchoObject? settings = null;
+        string metaPath = MetaFile.GetMetaPath(absolutePath);
+        if (File.Exists(metaPath))
+        {
+            try
+            {
+                MetaFileData meta = MetaFile.Read(metaPath);
+                settings = meta.Settings;
+            }
+            catch { }
+        }
+
+        EchoObject? defaults = importer.DefaultSettings();
+        if (defaults != null)
+        {
+            if (settings == null)
+                settings = defaults.Clone();
+            else
+                MetaFile.MergeMissingDefaults(settings, defaults);
+        }
+
+        return new ImportJob
+        {
+            Entry = entry,
+            Importer = importer,
+            ImporterVersion = importer.Version,
+            // Created with the entry's GUID so sub-assets get correct deterministic IDs
+            Context = new Importers.ImportContext(entry.Guid, absolutePath, settings),
+            AssetPath = entry.Path,
+            SourceTicks = File.GetLastWriteTimeUtc(absolutePath).Ticks,
+        };
+    }
+
+    /// <summary>
+    /// The second stage of an import: runs the importer and writes what it produced to temp files. Changes nothing in
+    /// the database, so until the import is committed the database still answers with the previous one.
+    /// </summary>
+    private void ExecuteImport(ImportJob job)
+    {
+        Importers.ImportContext ctx = job.Context;
+        job.Succeeded = job.Importer.Import(ctx);
+        if (!job.Succeeded || ctx.MainAsset.IsNotValid()) return;
+
+        if (string.IsNullOrEmpty(ctx.MainAsset.Name))
+            ctx.MainAsset.Name = Path.GetFileNameWithoutExtension(job.AssetPath);
+
+        // A sub-asset (e.g. a Sprite) can reference assets of its own, so each is written with its own context.
+        foreach (Asset sub in ctx.SubAssets)
+        {
+            if (sub.IsNotValid()) continue;
+            if (WriteTempCache(sub.AssetID, sub) is not { } written) return;
+            job.Subs.Add(written);
+        }
+
+        job.Main = WriteTempCache(ctx.AssetGuid, ctx.MainAsset);
+        job.Written = job.Main != null;
+    }
+
+    /// <summary>
+    /// The last stage of an import: moves the new caches into place, updates the index and refills every loaded object.
+    /// Main thread only. Returns whether the entry now has a newly imported asset.
+    /// </summary>
+    private bool CommitImport(ImportJob job)
+    {
+        AssetEntry entry = job.Entry;
+        Importers.ImportContext ctx = job.Context;
+
+        // What the last good import produced stays, as the file may only be half written or hold a mistake. The
+        // recorded write time stays too, so the next scan tries again.
+        if (!job.Succeeded)
+        {
+            entry.NeedsReimport = false;
             return false;
         }
 
-        try
+        if (ctx.MainAsset.IsNotValid())
         {
-            AdoptExtensionImporter(entry);
-
-            // A reimport the user asked for, of an entry whose importer is not registered: fall back to the
-            // extension-based lookup.
-            AssetImporter? resolved = EditorRegistries.CreateImporterByName(entry.ImporterType);
-            if (resolved == null)
-            {
-                string ext = Path.GetExtension(entry.Path);
-                string freshName = EditorRegistries.GetImporterTypeName(ext);
-                if (freshName != entry.ImporterType)
-                {
-                    Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': updating stale ImporterType '{entry.ImporterType}' -> '{freshName}'");
-                    entry.ImporterType = freshName;
-                    resolved = EditorRegistries.CreateImporterByName(freshName);
-                }
-            }
-
-            AssetImporter importer = resolved ?? new DefaultImporter();
-            Runtime.Debug.Log($"[AssetDatabase] Importing '{entry.Path}' via {importer.GetType().Name}");
-
-            // Read settings from .meta, merge with importer defaults for any missing keys
-            EchoObject? settings = null;
-            string metaPath = MetaFile.GetMetaPath(absolutePath);
-            if (File.Exists(metaPath))
-            {
-                try
-                {
-                    MetaFileData meta = MetaFile.Read(metaPath);
-                    settings = meta.Settings;
-                }
-                catch { }
-            }
-
-            EchoObject? defaults = importer.DefaultSettings();
-            if (defaults != null)
-            {
-                if (settings == null)
-                    settings = defaults.Clone();
-                else
-                    MetaFile.MergeMissingDefaults(settings, defaults);
-            }
-
-            // Create context with entry GUID so sub-assets get correct deterministic IDs
-            var ctx = new Importers.ImportContext(entry.Guid, absolutePath, settings);
-            // Taken before reading, so a change made while the import runs still reads as newer than it.
-            long sourceTicks = File.GetLastWriteTimeUtc(absolutePath).Ticks;
-            bool success = importer.Import(ctx);
-
-            if (!success || ctx.MainAsset.IsNotValid())
-            {
-                // Clearing the list alone would strand the sub-assets in the index and their caches on
-                // disk, leaving GUIDs that resolve to a parent claiming it has no sub-assets.
-                RemoveSubAssets(entry, includeThumbnails: true);
-                entry.SubAssets = Array.Empty<SubAssetEntry>();
-                entry.NeedsReimport = false;
-
-                // An importer that succeeded without producing an object has still done its whole job,
-                // so record it as imported. Left at zero the next scan reads the file as changed, which
-                // for a script means asking for a recompile every time anything triggers a scan.
-                if (success)
-                {
-                    entry.LastModifiedTicks = sourceTicks;
-                    entry.ImporterVersion = importer.Version;
-                }
-
-                return false;
-            }
-
-            if (string.IsNullOrEmpty(ctx.MainAsset.Name))
-                ctx.MainAsset.Name = Path.GetFileNameWithoutExtension(entry.Path);
-
-            entry.MainAssetType = ctx.MainAsset.GetType();
-
-            // Process sub-assets IDs already assigned by ctx.AddSubAsset. Remember the previous set so
-            // sub-assets that disappear this import (renamed/removed) can be cleaned up below.
-            HashSet<Guid> previousSubGuids = entry.SubAssets?.Select(s => s.Guid).ToHashSet() ?? [];
-            var newSubGuids = new HashSet<Guid>();
-            bool cachesWritten = true;
-
-            if (ctx.SubAssets.Count > 0)
-            {
-                var subEntries = new List<SubAssetEntry>();
-                for (int i = 0; i < ctx.SubAssets.Count; i++)
-                {
-                    Asset sub = ctx.SubAssets[i];
-                    if (sub.IsNotValid()) continue;
-
-                    // A sub-asset (e.g. a Sprite) can reference assets of its own - track those under its
-                    // own GUID, or a DependenciesOnly build's walk stops at the sub-asset.
-                    var subCtx = new DependencySerializationContext();
-                    if (!SerializeToCache(sub.AssetID, sub, subCtx))
-                        cachesWritten = false;
-                    _dependencies.SetDependencies(sub.AssetID, ShippedEdges(subCtx));
-
-                    _subAssetIndex[sub.AssetID] = (entry.Guid, subEntries.Count);
-                    newSubGuids.Add(sub.AssetID);
-
-                    subEntries.Add(new SubAssetEntry
-                    {
-                        Guid = sub.AssetID,
-                        Name = sub.Name,
-                        Type = sub.GetType(),
-                        // Persisted so the graph can be re-seeded on next startup (see Initialize()).
-                        Dependencies = [.. subCtx.Dependencies],
-                        SoftDependencies = [.. subCtx.SoftDependencies],
-                    });
-                }
-                entry.SubAssets = [.. subEntries];
-            }
-            else
-            {
-                entry.SubAssets = Array.Empty<SubAssetEntry>();
-            }
-
-            // Drop index entries, cached instances, caches and thumbnails for sub-assets that no
-            // longer exist (their derived GUIDs change with their name, so they'd leak otherwise).
-            foreach (Guid oldGuid in previousSubGuids)
-            {
-                if (newSubGuids.Contains(oldGuid)) continue;
-                RemoveSubAsset(oldGuid, includeThumbnails: true);
-            }
-
-            // Serialize main asset. Whatever the write reaches is a dependency, as well as what the importer reported.
-            var mainCtx = new DependencySerializationContext();
-            if (!SerializeToCache(entry.Guid, ctx.MainAsset, mainCtx))
-                cachesWritten = false;
-            mainCtx.Dependencies.UnionWith(ctx.Dependencies);
-            mainCtx.SoftDependencies.UnionWith(ctx.SoftDependencies);
-            mainCtx.SoftDependencies.ExceptWith(mainCtx.Dependencies);
-
-            // The cache file IS the imported asset - it's what loads later and what a build ships. An
-            // import that couldn't write one has produced nothing, so it must not be recorded as done:
-            // that would leave the previous cache in place while claiming to be current.
-            if (!cachesWritten)
-            {
-                Runtime.Debug.LogError(
-                    $"Import of '{entry.Path}' could not write its cache. Leaving it flagged for reimport.");
-                entry.LastModifiedTicks = 0;
-                return false;
-            }
-
-            // Update timestamps
-            entry.LastModifiedTicks = sourceTicks;
-            entry.ImporterVersion = importer.Version;
+            // Clearing the list alone would strand the sub-assets in the index and their caches on
+            // disk, leaving GUIDs that resolve to a parent claiming it has no sub-assets.
+            RemoveSubAssets(entry, includeThumbnails: true);
+            entry.SubAssets = Array.Empty<SubAssetEntry>();
             entry.NeedsReimport = false;
 
-            // Hard and soft edges both ship. Editor edges (prefab links) only drive refreshes.
-            entry.Dependencies = [.. mainCtx.Dependencies];
-            entry.SoftDependencies = [.. mainCtx.SoftDependencies];
-            entry.EditorDependencies = [.. ctx.EditorDependencies];
-            _dependencies.SetDependencies(entry.Guid, ShippedEdges(mainCtx));
-
-            // Every object already standing for this file takes the new content, so whatever holds one keeps it.
-            RefillFromCache(entry.Guid, entry.MainAssetType);
-            foreach (SubAssetEntry sub in entry.SubAssets)
-                RefillFromCache(sub.Guid, sub.Type);
-
-            // Queue thumbnail generation (lazy, one per frame) and drop any cached GPU texture for
-            // the old content so the next access rebuilds it from the freshly generated thumbnail.
-            {
-                ThumbnailGenerator.Enqueue(entry.Guid, ctx.MainAsset);
-                InvalidateThumbnailTexture(entry.Guid);
-            }
-
-            // Only the caches needed the GUIDs. Left on, what the import built would be a second object claiming each one.
-            foreach (Asset built in ctx.SubAssets.Append(ctx.MainAsset))
-                if (built is { _registered: false }) built.SetIdentity(Guid.Empty, "");
-
-            return true;
+            // An importer that succeeded without producing an object has still done its whole job,
+            // so record it as imported. Left at zero the next scan reads the file as changed, which
+            // for a script means asking for a recompile every time anything triggers a scan.
+            entry.LastModifiedTicks = job.SourceTicks;
+            entry.ImporterVersion = job.ImporterVersion;
+            return false;
         }
-        catch (Exception ex)
+
+        // The cache file IS the imported asset - it's what loads later and what a build ships. An
+        // import that couldn't write one has produced nothing, so it must not be recorded as done:
+        // that would leave the previous cache in place while claiming to be current.
+        if (!job.Written || !MoveIntoCache(job))
         {
-            Runtime.Debug.LogException($"Import failed for '{entry.Path}'", ex);
-            // Keep NeedsReimport true so file changes will trigger a retry.
-            // Only clear the timestamp so next scan detects the file as changed.
+            Runtime.Debug.LogError(
+                $"Import of '{entry.Path}' could not write its cache. Leaving it flagged for reimport.");
             entry.LastModifiedTicks = 0;
             return false;
         }
+
+        entry.MainAssetType = ctx.MainAsset.GetType();
+
+        // Sub-asset IDs were already assigned by ctx.AddSubAsset. Remember the previous set so
+        // sub-assets that disappear this import (renamed/removed) can be cleaned up below.
+        HashSet<Guid> previousSubGuids = entry.SubAssets?.Select(s => s.Guid).ToHashSet() ?? [];
+        var newSubGuids = new HashSet<Guid>();
+        var subEntries = new SubAssetEntry[job.Subs.Count];
+        for (int i = 0; i < subEntries.Length; i++)
+        {
+            WrittenAsset sub = job.Subs[i];
+
+            // Tracked under the sub-asset's own GUID, or a DependenciesOnly build's walk stops at the sub-asset.
+            _dependencies.SetDependencies(sub.Guid, ShippedEdges(sub.References));
+            _subAssetIndex[sub.Guid] = (entry.Guid, i);
+            newSubGuids.Add(sub.Guid);
+
+            subEntries[i] = new SubAssetEntry
+            {
+                Guid = sub.Guid,
+                Name = sub.Asset.Name,
+                Type = sub.Asset.GetType(),
+                // Persisted so the graph can be re-seeded on next startup (see Initialize()).
+                Dependencies = [.. sub.References.Dependencies],
+                SoftDependencies = [.. sub.References.SoftDependencies],
+            };
+        }
+        entry.SubAssets = subEntries;
+
+        // Drop index entries, cached instances, caches and thumbnails for sub-assets that no
+        // longer exist (their derived GUIDs change with their name, so they'd leak otherwise).
+        foreach (Guid oldGuid in previousSubGuids)
+        {
+            if (newSubGuids.Contains(oldGuid)) continue;
+            RemoveSubAsset(oldGuid, includeThumbnails: true);
+        }
+
+        // Whatever writing the main asset reached is a dependency, as well as what the importer reported.
+        DependencySerializationContext mainCtx = job.Main!.References;
+        mainCtx.Dependencies.UnionWith(ctx.Dependencies);
+        mainCtx.SoftDependencies.UnionWith(ctx.SoftDependencies);
+        mainCtx.SoftDependencies.ExceptWith(mainCtx.Dependencies);
+
+        // Update timestamps
+        entry.LastModifiedTicks = job.SourceTicks;
+        entry.ImporterVersion = job.ImporterVersion;
+        entry.NeedsReimport = false;
+
+        // Hard and soft edges both ship. Editor edges (prefab links) only drive refreshes.
+        entry.Dependencies = [.. mainCtx.Dependencies];
+        entry.SoftDependencies = [.. mainCtx.SoftDependencies];
+        entry.EditorDependencies = [.. ctx.EditorDependencies];
+        _dependencies.SetDependencies(entry.Guid, ShippedEdges(mainCtx));
+
+        // Every object already standing for this file takes the new content, so whatever holds one keeps it.
+        RefillFromCache(entry.Guid, entry.MainAssetType);
+        foreach (SubAssetEntry sub in entry.SubAssets)
+            RefillFromCache(sub.Guid, sub.Type);
+
+        // Queue thumbnail generation (lazy, one per frame) and drop any cached GPU texture for
+        // the old content so the next access rebuilds it from the freshly generated thumbnail.
+        ThumbnailGenerator.Enqueue(entry.Guid, ctx.MainAsset);
+        InvalidateThumbnailTexture(entry.Guid);
+
+        // Only the caches needed the GUIDs. Left on, what the import built would be a second object claiming each one.
+        foreach (Asset built in ctx.SubAssets.Append(ctx.MainAsset))
+            if (built is { _registered: false }) built.SetIdentity(Guid.Empty, "");
+
+        return true;
     }
 
     private static HashSet<Guid> ShippedEdges(DependencySerializationContext context)
@@ -1041,34 +1125,64 @@ public class EditorAssetBackend : AssetBackend
         AssetDatabase.Refill(stable, _refillReason);
     }
 
-    /// <summary>Writes the asset's cache file, reporting whether it actually landed.</summary>
-    private bool SerializeToCache(Guid guid, Asset obj, SerializationContext context)
+    /// <summary>
+    /// Writes an imported object to a temp file beside its cache file, so a crash or power loss mid-write can't leave a
+    /// truncated cache behind. Null, and logged, when it could not be written.
+    /// </summary>
+    private WrittenAsset? WriteTempCache(Guid guid, Asset obj)
     {
         string cachePath = GetCachePath(guid);
-        Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+        string tempPath = cachePath + ".tmp";
+        var references = new DependencySerializationContext();
 
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+
             // With its base type, since a build does not know the type of what it loads.
-            EchoObject echo = Serializer.Serialize(typeof(object), obj, context);
+            EchoObject echo = Serializer.Serialize(typeof(object), obj, references);
             if (echo == null)
             {
                 Runtime.Debug.LogError($"Serializing asset {guid} produced nothing.");
-                return false;
+                return null;
             }
 
-            // Write to a temp file and rename into place (matching MetaFile.Write) so a
-            // crash/power-loss mid-write can't leave a truncated cache file behind.
-            string tempPath = cachePath + ".tmp";
             echo.WriteToBinary(new FileInfo(tempPath));
-            lock (_cacheFileLock) Packages.PackageFiles.ReplaceFile(tempPath, cachePath);
-            return true;
+            return new WrittenAsset(guid, obj, tempPath, references);
         }
         catch (Exception ex)
         {
             Runtime.Debug.LogError($"Failed to cache asset {guid}: {ex.Message}");
-            return false;
+            try { File.Delete(tempPath); } catch { }
+            return null;
         }
+    }
+
+    /// <summary>Moves everything an import wrote over the previous cache files, reporting whether all of it landed.</summary>
+    private bool MoveIntoCache(ImportJob job)
+    {
+        foreach (WrittenAsset written in job.Subs.Append(job.Main!))
+        {
+            try
+            {
+                lock (_cacheFileLock) Packages.PackageFiles.ReplaceFile(written.TempPath, GetCachePath(written.Guid));
+            }
+            catch (Exception ex)
+            {
+                Runtime.Debug.LogError($"Failed to cache asset {written.Guid}: {ex.Message}");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Deletes what an import wrote but never moved into the cache.</summary>
+    private static void DeleteTempFiles(ImportJob job)
+    {
+        foreach (WrittenAsset written in job.Subs)
+            try { File.Delete(written.TempPath); } catch { }
+        if (job.Main != null)
+            try { File.Delete(job.Main.TempPath); } catch { }
     }
 
     // ================================================================
@@ -2358,11 +2472,12 @@ public class EditorAssetBackend : AssetBackend
 
             entry.NeedsReimport = true;
             _refillReason = reason;
-            try { RunImport(entry, requested: replaceMissingImporter); }
+            bool imported;
+            try { imported = RunImport(entry, requested: replaceMissingImporter); }
             finally { _refillReason = ReloadReason.Reimport; }
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
-            OnAssetsImported?.Invoke([entry.Path]);
+            if (imported) OnAssetsImported?.Invoke([entry.Path]);
 
             // Sub-asset thumbnails regenerate from their objects. One not loaded now is queued when it next loads.
             foreach (SubAssetEntry sub in entry.SubAssets)
@@ -2397,8 +2512,7 @@ public class EditorAssetBackend : AssetBackend
     /// <summary>Import a file that was registered earlier in this batch. The import refills whatever is loaded from it.</summary>
     private void ImportRegisteredChange(AssetEntry entry, List<string> imported)
     {
-        RunImport(entry);
-        imported.Add(entry.Path);
+        if (RunImport(entry)) imported.Add(entry.Path);
         entry.SourceChangedOnDisk = false;
         DropUndoSteps(entry);
     }
@@ -2439,7 +2553,8 @@ public class EditorAssetBackend : AssetBackend
         ImportRegistered(toImport, deleted);
     }
 
-    private void ImportRegistered(List<AssetEntry> toImport, List<string> deleted)
+    /// <summary>Imports a batch of registered files, then saves the index and reports what was imported and deleted.</summary>
+    internal void ImportRegistered(List<AssetEntry> toImport, List<string> deleted)
     {
         var imported = new List<string>();
 
@@ -2449,7 +2564,8 @@ public class EditorAssetBackend : AssetBackend
             catch (Exception ex) { Runtime.Debug.LogError($"Failed to import '{entry.Path}': {ex.Message}"); }
         }
 
-        if (imported.Count > 0 || deleted.Count > 0)
+        // Saved for every file the batch touched: one that failed or produced no object still has a new or changed entry.
+        if (toImport.Count > 0 || deleted.Count > 0)
         {
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
@@ -2685,10 +2801,13 @@ public class EditorAssetBackend : AssetBackend
     /// <summary>True when the source file has been written since the entry was last imported, i.e. the
     /// cached import no longer represents what's on disk.</summary>
     private bool IsSourceNewerThanImport(AssetEntry entry)
+        => SourceTicks(entry) is { } ticks && ticks != entry.LastModifiedTicks;
+
+    /// <summary>The source file's last write time in UTC ticks, or null if there is no file.</summary>
+    private long? SourceTicks(AssetEntry entry)
     {
         string absolutePath = _project.GetAbsolutePath(entry.Path);
-        if (!File.Exists(absolutePath)) return false;
-        return File.GetLastWriteTimeUtc(absolutePath).Ticks != entry.LastModifiedTicks;
+        return File.Exists(absolutePath) ? File.GetLastWriteTimeUtc(absolutePath).Ticks : null;
     }
 
     /// <summary>

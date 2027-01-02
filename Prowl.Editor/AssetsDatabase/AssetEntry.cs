@@ -66,6 +66,11 @@ public class AssetEntry
     [SerializeIgnore] public bool NeedsReimport;
 
     /// <summary>
+    /// Last write time of the asset file when its importer last failed, in UTC ticks, or 0 if its latest import worked.
+    /// </summary>
+    [SerializeIgnore] public long FailedSourceTicks;
+
+    /// <summary>
     /// Whether a scan found the source file changed since it was last imported, so the pending reimport
     /// must also drop the asset's undo steps.
     /// </summary>

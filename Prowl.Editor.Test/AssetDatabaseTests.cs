@@ -65,6 +65,28 @@ public sealed class VersionTestImporter : AssetImporter
 }
 
 /// <summary>
+/// An importer whose file lists the sub-assets to make, separated by commas, or says "fail" to fail the import.
+/// </summary>
+[ImporterFor(".subtest")]
+public sealed class SubAssetTestImporter : AssetImporter
+{
+    /// <inheritdoc/>
+    public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override bool Import(ImportContext ctx)
+    {
+        string text = File.ReadAllText(ctx.AbsolutePath);
+        if (text == "fail") return false;
+
+        foreach (string name in text.Split(','))
+            ctx.AddSubAsset(name, new Material(), SubAssetIdentity.Key(name));
+        ctx.SetMainAsset(new Material { Name = ctx.FileName });
+        return true;
+    }
+}
+
+/// <summary>
 /// The editor asset database: create/import/resolve, GUID stability across re-open, move/delete/rename, queries,
 /// dependency tracking, and what the new model promises about identity: one object per GUID that reimports, saves,
 /// deletes and renames all act on in place.
@@ -1273,6 +1295,96 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Null(ex);
         Assert.NotEqual(Guid.Empty, Assets.PathToGuid("Good.scene"));
         Assert.NotNull(AssetDatabase.Load<SceneAsset>(Assets.PathToGuid("Good.scene")));
+    }
+
+    #endregion
+
+    #region Failed Imports
+
+    /// <summary>Checks that an import whose cache cannot be written leaves the previous sub-assets and caches alone.</summary>
+    [Fact]
+    public void AnImportThatCannotBeWritten_KeepsThePreviousOne()
+    {
+        string file = AssetAbsolutePath("A.subtest");
+        File.WriteAllText(file, "one,two");
+        Guid guid = Assets.ImportFile("A.subtest");
+        Guid[] before = [.. Assets.GetEntry(guid)!.SubAssets.Select(s => s.Guid)];
+        Assert.Equal(2, before.Length);
+
+        // A directory in the way of the main asset's temp file, which is written after the sub-assets.
+        string blocker = Path.Combine(Project.CachePath, $"{guid}.asset.tmp");
+        Directory.CreateDirectory(blocker);
+        File.WriteAllText(file, "three");
+        try { Assets.Reimport(guid); }
+        finally { Directory.Delete(blocker); }
+
+        Assert.Equal(before, Assets.GetEntry(guid)!.SubAssets.Select(s => s.Guid));
+        Assert.All(before, sub => Assert.True(File.Exists(Path.Combine(Project.CachePath, $"{sub}.asset"))));
+        Assert.Empty(Directory.GetFiles(Project.CachePath, "*.tmp"));
+    }
+
+    /// <summary>Checks that a file the importer can't read keeps the sub-assets it had, until it imports again.</summary>
+    [Fact]
+    public void AnImportThatFails_KeepsThePreviousSubAssets()
+    {
+        string file = AssetAbsolutePath("A.subtest");
+        File.WriteAllText(file, "one,two");
+        Guid guid = Assets.ImportFile("A.subtest");
+        Guid[] before = [.. Assets.GetEntry(guid)!.SubAssets.Select(s => s.Guid)];
+        Assert.Equal(2, before.Length);
+
+        File.WriteAllText(file, "fail");
+        Assets.Reimport(guid);
+        Assert.Equal(before, Assets.GetEntry(guid)!.SubAssets.Select(s => s.Guid));
+        Assert.All(before, sub => Assert.True(File.Exists(Path.Combine(Project.CachePath, $"{sub}.asset"))));
+
+        File.WriteAllText(file, "one");
+        Assets.Reimport(guid);
+        Assert.Equal([before[0]], Assets.GetEntry(guid)!.SubAssets.Select(s => s.Guid));
+    }
+
+    /// <summary>Checks that loading the sub-assets of a file that failed to import doesn't try it again until the file changes.</summary>
+    [Fact]
+    public void SubAssetsOfAFailedImport_LoadWithoutRetryingIt()
+    {
+        string file = AssetAbsolutePath("A.subtest");
+        File.WriteAllText(file, "one,two");
+        Guid guid = Assets.ImportFile("A.subtest");
+        Guid sub = Assets.GetEntry(guid)!.SubAssets[0].Guid;
+
+        File.WriteAllText(file, "fail");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+        Assert.True(Assets.NeedsMainThread(sub));
+        Assets.Reimport(guid);
+        Assert.False(Assets.NeedsMainThread(sub));
+
+        File.WriteAllText(file, "one");
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(10));
+        Assert.True(Assets.NeedsMainThread(sub));
+        Assets.Reimport(guid);
+        Assert.False(Assets.NeedsMainThread(sub));
+    }
+
+    /// <summary>Checks that a failed import is left out of <see cref="EditorAssetBackend.OnAssetsImported"/>.</summary>
+    [Fact]
+    public void OnlyFilesThatImported_AreReportedAsImported()
+    {
+        File.WriteAllText(AssetAbsolutePath("Good.subtest"), "one");
+        File.WriteAllText(AssetAbsolutePath("Bad.subtest"), "fail");
+        var toImport = new List<AssetEntry>();
+        var deleted = new List<string>();
+        foreach (string name in new[] { "Good.subtest", "Bad.subtest" })
+            Assets.ProcessFileEvent(new FileEvent { Type = FileEventType.Created, Path = AssetAbsolutePath(name) }, toImport, deleted);
+        Assert.Equal(2, toImport.Count);
+
+        var reported = new List<string>();
+        Assets.OnAssetsImported += reported.AddRange;
+        Assets.ImportRegistered(toImport, deleted);
+        Assert.Equal(["Good.subtest"], reported);
+
+        reported.Clear();
+        Assets.Reimport(Assets.PathToGuid("Bad.subtest"));
+        Assert.Empty(reported);
     }
 
     #endregion
