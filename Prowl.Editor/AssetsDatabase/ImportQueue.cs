@@ -56,7 +56,7 @@ internal sealed class ImportQueue : IDisposable
     private readonly ConcurrentQueue<ImportJob> _finished = new();
     private volatile ImportJob? _running;
     private int _prepared; // the jobs given to the thread and not seen to be finished yet
-    private bool _started;
+    private Thread? _thread;
     private ImportTask? _task;
     private bool _disposed;
 
@@ -191,9 +191,7 @@ internal sealed class ImportQueue : IDisposable
         }
 
         _ready.Add(job);
-        if (_started) return;
-        _started = true;
-        LowPriorityScheduler.StartThread("Prowl Asset Importer", Loop);
+        _thread ??= LowPriorityScheduler.StartThread("Prowl Asset Importer", Loop);
     }
 
     /// <summary>Runs imports until the queue is disposed.</summary>
@@ -243,6 +241,14 @@ internal sealed class ImportQueue : IDisposable
         while (_finished.TryDequeue(out ImportJob? job)) job.DeleteTempFiles();
         _task?.Finish();
         _task = null;
+    }
+
+    /// <summary>Drops every import, and waits for one that is running to end.</summary>
+    /// <param name="timeout">How long to wait at most.</param>
+    public void Stop(TimeSpan timeout)
+    {
+        Dispose();
+        _thread?.Join(timeout);
     }
 
     /// <summary>A batch of imports as the status bar shows it, from the first one queued until none are left.</summary>

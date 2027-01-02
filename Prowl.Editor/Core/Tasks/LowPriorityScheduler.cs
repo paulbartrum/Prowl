@@ -47,7 +47,8 @@ internal sealed class LowPriorityScheduler : TaskScheduler
     /// <summary>Starts a thread of its own with the same low priority, which can also help run the tasks it waits for.</summary>
     /// <param name="name">The thread's name.</param>
     /// <param name="work">What the thread does.</param>
-    public static void StartThread(string name, Action work)
+    /// <returns>The thread.</returns>
+    public static Thread StartThread(string name, Action work)
     {
         var thread = new Thread(() =>
         {
@@ -57,6 +58,7 @@ internal sealed class LowPriorityScheduler : TaskScheduler
         { IsBackground = true, Name = name, Priority = ThreadPriority.BelowNormal };
         // Without the caller's execution context, so the thread never holds on to the world active where it started.
         thread.UnsafeStart();
+        return thread;
     }
 
     protected override void QueueTask(Task task) => _tasks.Add(task);

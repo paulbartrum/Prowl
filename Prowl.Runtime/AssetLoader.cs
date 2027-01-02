@@ -275,12 +275,13 @@ internal static class AssetLoader
         // Filled another way, marked missing or retired while this read was in flight, so what it read is out of date.
         if (job.Asset.State is AssetState.Loaded or AssetState.Missing) return;
 
-        // Its source changed after the read, so read it again.
+        // Its source changed after the read, so read it again. If it has changed once more since, a background import is
+        // dealing with that, and refills the asset when done.
         if (job.Generation != job.Asset._readGeneration)
         {
             job.Staging = null;
             Asset staging = AssetDatabase.CreateShell(job.Asset.GetType());
-            if (AssetDatabase.ReadContent(job.Asset.AssetID, staging)) job.Staging = staging;
+            if (AssetDatabase.ReadContent(job.Asset.AssetID, staging, mayImport: !AssetDatabase.IsPreparing(job.Asset.AssetID))) job.Staging = staging;
         }
 
         if (job.Staging.IsValid()) AssetDatabase.Publish(job.Asset, job.Staging, ReloadReason.Load);

@@ -38,6 +38,8 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
     private IReadOnlyList<ResourceEntry> _resources = [];
     private readonly DependencyGraph _dependencies = new();
     private AssetWatcher? _watcher;
+    // Ignored by script reloads, as its thread may be using it. It lets go of importers before one instead.
+    [Prowl.Ember.ReloadIgnore]
     private readonly ImportQueue _background;
     // What the background imports committed this frame, to report together.
     private readonly List<string> _committed = [];
@@ -1092,12 +1094,12 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         foreach (SubAssetEntry sub in entry.SubAssets)
             RefillFromCache(sub.Guid, sub.Type);
 
-        // Queue thumbnail generation (lazy, one per frame) and drop any cached GPU texture for
-        // the old content so the next access rebuilds it from the freshly generated thumbnail.
-        // The queue gets the asset everything shares, as it would keep what this import built in memory until its turn.
+        // Generate new thumbnails (lazy, one per frame), as the old ones show the old content. The queue gets the asset
+        // everything shares, as it would keep what this import built in memory until its turn.
+        DeleteThumbnails(entry);
         if (AssetDatabase.Get(entry.Guid) is { } shared)
             ThumbnailGenerator.Enqueue(entry.Guid, shared);
-        InvalidateThumbnailTexture(entry.Guid);
+        QueueSubAssetThumbnails(entry);
 
         // Only the caches needed the GUIDs. Left on, what the import built would be a second object claiming each one.
         foreach (Asset built in ctx.SubAssets.Append(ctx.MainAsset))
@@ -2455,8 +2457,6 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
     {
         if (_guidToEntry.TryGetValue(guid, out AssetEntry? entry))
         {
-            DeleteThumbnails(entry);
-
             entry.NeedsReimport = true;
             _refillReason = reason;
             bool imported;
@@ -2465,7 +2465,6 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
             if (imported) OnAssetsImported?.Invoke([entry.Path]);
-            QueueSubAssetThumbnails(entry);
         }
     }
 
@@ -2532,7 +2531,6 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         {
             string[] imported = [.. _committed];
             _committed.Clear();
-            if (_unsavedSince == 0) _unsavedSince = System.Diagnostics.Stopwatch.GetTimestamp();
             IndexVersion++;
             OnAssetsImported?.Invoke(imported);
         }
@@ -2548,11 +2546,22 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
     private long _unsavedSince;
 
     /// <summary>Saves the background imports that are done, so that they aren't done again when the project next opens.</summary>
-    internal void SaveBackgroundImports()
+    private void SaveBackgroundImports()
     {
         if (_unsavedSince == 0) return;
         _unsavedSince = 0;
         MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
+    }
+
+    /// <summary>
+    /// Stops background imports and saves those that are done. Waits a while for one that is running to stop, as it may
+    /// be using the GPU. The rest are done when the project next opens.
+    /// </summary>
+    internal void StopBackgroundImports()
+    {
+        // Enough for one using the GPU. One still decoding a huge image can take longer, but it stops before it gets that far.
+        _background.Stop(TimeSpan.FromSeconds(2));
+        SaveBackgroundImports();
     }
 
     /// <summary>Starts unfinished background imports again, before a script reload replaces the importers they use.</summary>
@@ -2592,11 +2601,7 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         try
         {
             if (job.Failure != null) ImportThrew(entry, job.Failure);
-            else
-            {
-                if (job.Written) DeleteThumbnails(entry);
-                imported = CommitImport(job);
-            }
+            else imported = CommitImport(job);
         }
         catch (Exception ex)
         {
@@ -2606,9 +2611,9 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         // The type was only expected, and nothing has been imported to have it.
         if (!imported && !File.Exists(GetCachePath(entry.Guid))) entry.MainAssetType = null;
         AfterImport(entry);
-        if (!imported) return;
-        QueueSubAssetThumbnails(entry);
-        _committed.Add(entry.Path);
+        // Even when it made no asset, or it would be imported again when the project next opens.
+        if (job.Succeeded && _unsavedSince == 0) _unsavedSince = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (imported) _committed.Add(entry.Path);
     }
 
     // What a refill during the running import is reported as: a save is a reimport the user asked for by saving.
