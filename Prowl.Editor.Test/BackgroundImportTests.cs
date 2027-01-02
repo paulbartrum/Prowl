@@ -30,6 +30,9 @@ public sealed class BackgroundTestImporter : AssetImporter
     /// <summary>The asset to load during an import.</summary>
     public static Asset? LoadDuringImport;
 
+    /// <summary>The main asset the last import made.</summary>
+    public static WeakReference? LastBuilt;
+
     /// <summary>Whether an import that waited to be cancelled was. Null until it stops waiting.</summary>
     public static bool? Cancelled;
 
@@ -55,7 +58,9 @@ public sealed class BackgroundTestImporter : AssetImporter
         if (text == "load") LoadDuringImport!.Load();
         if (text == "wait" && background) Cancelled = ctx.Cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
         ctx.AddSubAsset(text, new Material(), SubAssetIdentity.Key(text));
-        ctx.SetMainAsset(new Material { Name = ctx.FileName });
+        var main = new Material { Name = ctx.FileName };
+        LastBuilt = new WeakReference(main);
+        ctx.SetMainAsset(main);
         return true;
     }
 }
@@ -277,6 +282,22 @@ public sealed class BackgroundImportTests : EditorTestHarness
         ThumbnailGenerator.DeleteAll();
     }
 
+    /// <summary>Checks that a queued thumbnail doesn't keep what the import made in memory.</summary>
+    [Fact]
+    public void AQueuedThumbnail_LetsGoOfWhatTheImportBuilt()
+    {
+        ThumbnailGenerator.DeleteAll();
+        Change("A.bgtest", "one");
+        Finish();
+        Assert.Equal(1, ThumbnailGenerator.QueuedCount);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(BackgroundTestImporter.LastBuilt!.IsAlive);
+        ThumbnailGenerator.DeleteAll();
+    }
+
     /// <summary>Checks that an importer that loads an asset, which it must not do, doesn't hang.</summary>
     [Fact]
     public void AnImporterThatLoadsAnAsset_DoesNotHang()
@@ -326,7 +347,7 @@ public sealed class BackgroundImportTests : EditorTestHarness
         Change("A.bgtest", "one");
         Change("B.bgtest", "wait");
         BackgroundTestImporter.Gate.Set();
-        WaitForRuns(2);
+        PumpUntil(() => BackgroundTestImporter.Runs.Count == 2 && _reported.Count > 0);
         Assert.Equal(["A.bgtest"], _reported);
 
         ReopenDatabase();

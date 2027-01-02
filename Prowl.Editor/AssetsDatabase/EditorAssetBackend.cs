@@ -1094,7 +1094,9 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
 
         // Queue thumbnail generation (lazy, one per frame) and drop any cached GPU texture for
         // the old content so the next access rebuilds it from the freshly generated thumbnail.
-        ThumbnailGenerator.Enqueue(entry.Guid, ctx.MainAsset);
+        // The queue gets the asset everything shares, as it would keep what this import built in memory until its turn.
+        if (AssetDatabase.Get(entry.Guid) is { } shared)
+            ThumbnailGenerator.Enqueue(entry.Guid, shared);
         InvalidateThumbnailTexture(entry.Guid);
 
         // Only the caches needed the GUIDs. Left on, what the import built would be a second object claiming each one.
