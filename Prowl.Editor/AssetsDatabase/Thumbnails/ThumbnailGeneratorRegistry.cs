@@ -41,9 +41,10 @@ public interface IThumbnailGenerator
 internal class Texture2DThumbnailGenerator : IThumbnailGenerator
 {
     public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
-        => Task.FromResult(sourceFilePath != null
-            ? ThumbnailGenerator.GenerateForTextureFile(sourceFilePath)
-            : ThumbnailGenerator.GenerateForTexture((Texture2D)asset));
+        // Decoding a large image takes long enough to notice, and needs nothing but the file.
+        => sourceFilePath != null
+            ? Task.Run(() => ThumbnailGenerator.GenerateForTextureFile(sourceFilePath))
+            : Task.FromResult(ThumbnailGenerator.GenerateForTexture((Texture2D)asset));
 }
 
 [CustomThumbnailGenerator(typeof(Sprite))]

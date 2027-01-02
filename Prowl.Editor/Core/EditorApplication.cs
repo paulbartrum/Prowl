@@ -684,7 +684,7 @@ public partial class EditorApplication : Game
         if (focused && !_wasFocused)
         {
             using FrameStatScope assetStats = EditorFrameStats.Assets.Scope();
-            EditorAssetBackend.Instance?.Refresh();
+            EditorAssetBackend.Instance?.Refresh(inBackground: true);
         }
         bool cliActive = CliServer.IsActive;
         if (focused != _wasFocused || cliActive != _wasCliActive)
@@ -710,11 +710,15 @@ public partial class EditorApplication : Game
         if (canProcessAssets)
         {
             using FrameStatScope assetStats = EditorFrameStats.Assets.Scope();
-            EditorAssetBackend.Instance?.ProcessFileChanges();
+            EditorAssetBackend.Instance?.ProcessFileChanges(inBackground: true);
 
             // Lazy thumbnail generation one per frame
             ThumbnailGenerator.ProcessOne();
         }
+
+        // Not gated, so that imports already started finish while the window is unfocused.
+        using (EditorFrameStats.Assets.Scope())
+            EditorAssetBackend.Instance?.UpdateBackgroundImports();
 
         // Check for script recompilation. Not gated behind canProcessAssets while a startup compile is
         // outstanding: the project's first scene load is waiting on that compile, and reimport gating

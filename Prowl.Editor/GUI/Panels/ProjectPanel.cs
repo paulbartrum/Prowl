@@ -76,7 +76,7 @@ public class ProjectPanel : DockPanel, IEditCommandTarget
             if (EditorAssetBackend.Instance != null)
             {
                 Runtime.Debug.Log("Refreshing asset database...");
-                EditorAssetBackend.Instance.Refresh();
+                EditorAssetBackend.Instance.Refresh(inBackground: true);
             }
         });
     }

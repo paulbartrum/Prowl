@@ -264,6 +264,9 @@ public static class AssetDatabase
     internal static bool NeedsMainThread(Guid assetId)
         => !BuiltInAssets.IsBuiltIn(assetId) && SourceOf(assetId) is { } source && source.NeedsMainThread(assetId);
 
+    internal static bool IsPreparing(Guid assetId)
+        => !BuiltInAssets.IsBuiltIn(assetId) && SourceOf(assetId) is { } source && source.IsPreparing(assetId);
+
     internal static bool ReadContent(Guid assetId, Asset staging, bool mayImport = true)
     {
         if (BuiltInAssets.Entries.ContainsKey(assetId))

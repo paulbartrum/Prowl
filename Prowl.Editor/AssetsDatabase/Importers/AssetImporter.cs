@@ -30,6 +30,25 @@ public abstract class AssetImporter
     public abstract bool Import(ImportContext ctx);
 
     /// <summary>
+    /// Whether <see cref="Import"/> can run on a background thread, so the editor stays responsive while files it
+    /// watches are imported. An import someone waits for, such as loading an asset that isn't imported yet, still runs
+    /// on the main thread. To return true, <see cref="Import"/> must only read its source file and the
+    /// <see cref="ImportContext"/>, and build new objects: it must not load other assets, use the scene, the GPU or the
+    /// editor's UI, wait for the main thread, or change anything shared. It should check
+    /// <see cref="ImportContext.Cancellation"/> now and then if it is slow, and run any parallel
+    /// work on <see cref="ImportContext.Scheduler"/>. The same file can be imported on two threads
+    /// at once, each with its own context.
+    /// </summary>
+    public virtual bool SupportsBackgroundImport => false;
+
+    /// <summary>
+    /// The type of the main asset this importer makes, or null if it varies or there is none. An importer that runs in
+    /// the background should give it, so that whatever uses a new file waits for its import. Without it, the asset
+    /// counts as missing until then.
+    /// </summary>
+    public virtual Type? MainAssetType => null;
+
+    /// <summary>
     /// Returns default settings for this importer type. Override to provide defaults.
     /// </summary>
     public virtual EchoObject? DefaultSettings() => null;

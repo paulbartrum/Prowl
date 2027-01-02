@@ -117,7 +117,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         MetaFile.Write(metaPath, meta);
 
         s_settings[entry.Guid] = merged;
-        EditorAssetBackend.Instance?.Reimport(entry.Guid);
+        EditorAssetBackend.Instance?.ReimportInBackground(entry.Guid);
         return true;
     }
 

@@ -17,6 +17,9 @@ public sealed class TextureEncodeOptions
 
     /// <summary>Threads used across rows of blocks. Zero or less uses every core.</summary>
     public int MaxDegreeOfParallelism { get; set; }
+
+    /// <summary>Runs the rows of blocks, or null for the thread pool.</summary>
+    public TaskScheduler? Scheduler { get; set; }
 }
 
 /// <summary>
@@ -218,6 +221,7 @@ public static class TextureEncoder
             ParallelOptions parallel = new()
             {
                 MaxDegreeOfParallelism = options.MaxDegreeOfParallelism > 0 ? options.MaxDegreeOfParallelism : -1,
+                TaskScheduler = options.Scheduler ?? TaskScheduler.Default,
             };
 
             Parallel.For(0, down, parallel, job.CreateScratch, job.Row, _ => { });

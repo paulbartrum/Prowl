@@ -43,6 +43,12 @@ public abstract class AssetBackend
     /// <summary>Does the main thread only work <see cref="NeedsMainThread"/> asked for.</summary>
     protected internal virtual void PrepareOnMainThread(Guid assetId) { }
 
+    /// <summary>
+    /// True while the work <see cref="NeedsMainThread"/> asked for is already being done in the background. A background
+    /// load waits for that, while a blocking load does the work itself.
+    /// </summary>
+    protected internal virtual bool IsPreparing(Guid assetId) => false;
+
     /// <summary>Deserializes an Echo tree into the staging copy, whatever type envelope the tree carries. False for a tree that is no object.</summary>
     protected internal static bool ReadInto(EchoObject echo, Asset staging, SerializationContext context)
     {

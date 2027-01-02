@@ -165,7 +165,7 @@ public static class ExternalAssetDrop
             bool done = live && r.Copied.TrueForAll(p => r.Db.GetEntry(p) is { NeedsReimport: false });
             if (!done)
             {
-                if (!live || DateTime.UtcNow >= r.Deadline) s_reveals.RemoveAt(i);
+                if (!live || (DateTime.UtcNow >= r.Deadline && !r.Db.IsImportingInBackground)) s_reveals.RemoveAt(i);
                 continue;
             }
             s_reveals.RemoveAt(i);

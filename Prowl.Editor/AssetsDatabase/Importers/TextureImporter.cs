@@ -43,6 +43,12 @@ public class TextureImporter : AssetImporter
     /// <summary> The import-format version. Incremented when the importer's output changes, triggering reimport of all assets using this importer. </summary>
     public override int Version => 11;
 
+    /// <inheritdoc/>
+    public override bool SupportsBackgroundImport => true;
+
+    /// <inheritdoc/>
+    public override Type? MainAssetType => typeof(Texture2D);
+
     public override bool Import(ImportContext ctx)
     {
         TextureImportSettings s = TextureImportSettings.Read(ctx.Settings, ctx.AbsolutePath);
@@ -51,8 +57,9 @@ public class TextureImporter : AssetImporter
         Aperture.ImageInfo info = Aperture.Image.Identify(data);
         TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info, IsOpaqueColour(s, info));
         using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
+        ctx.Cancellation.ThrowIfCancellationRequested();
 
-        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, QualityOf(s.Compression));
+        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, QualityOf(s.Compression), ctx.Scheduler);
         texture.Name = ctx.FileName;
         texture.Filter = s.Filter;
         texture.WrapU = s.WrapU;

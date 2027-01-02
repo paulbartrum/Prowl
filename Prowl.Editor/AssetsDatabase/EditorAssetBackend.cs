@@ -21,7 +21,7 @@ namespace Prowl.Editor;
 /// caching, file watching. The runtime's <see cref="AssetDatabase"/> owns the asset objects, and this
 /// answers what a GUID is and reads its import cache when one loads.
 /// </summary>
-public class EditorAssetBackend : AssetBackend
+public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
 {
     public static EditorAssetBackend? Instance { get; private set; }
 
@@ -38,6 +38,9 @@ public class EditorAssetBackend : AssetBackend
     private IReadOnlyList<ResourceEntry> _resources = [];
     private readonly DependencyGraph _dependencies = new();
     private AssetWatcher? _watcher;
+    private readonly ImportQueue _background;
+    // What the background imports committed this frame, to report together.
+    private readonly List<string> _committed = [];
 
     // Whether a scan or import has held a file back for an importer that is not registered yet.
     private bool _awaitingImporter;
@@ -66,6 +69,7 @@ public class EditorAssetBackend : AssetBackend
     public EditorAssetBackend(Project project)
     {
         _project = project;
+        _background = new ImportQueue(this);
     }
 
     // ================================================================
@@ -114,6 +118,7 @@ public class EditorAssetBackend : AssetBackend
         // Remove any ".meta.tmp" files left behind by a crash/power-loss mid-write before
         // ScanAssets runs, so it doesn't pick them up and import them as real asset files.
         CleanupOrphanedMetaTempFiles();
+        CleanupOrphanedCacheTempFiles();
 
         // Try loading cached index for fast startup
         Dictionary<Guid, AssetEntry> cached = MetadataCache.Load(_project.MetadataDbPath);
@@ -186,7 +191,7 @@ public class EditorAssetBackend : AssetBackend
         foreach (AssetEntry entry in _guidToEntry.Values) entry.FailedSourceTicks = 0;
         if (!_awaitingImporter) return;
         _awaitingImporter = false;
-        Refresh();
+        Refresh(inBackground: true);
     }
 
     /// <summary>
@@ -226,6 +231,14 @@ public class EditorAssetBackend : AssetBackend
                 try { File.Delete(tmp); }
                 catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to delete orphaned temp file '{tmp}': {ex.Message}"); }
             }
+    }
+
+    /// <summary>Deletes what imports that never finished, as when the editor was closed during them, left beside the cache.</summary>
+    private void CleanupOrphanedCacheTempFiles()
+    {
+        if (!Directory.Exists(_project.CachePath)) return;
+        foreach (string tmp in Directory.EnumerateFiles(_project.CachePath, "*.asset*.tmp"))
+            try { File.Delete(tmp); } catch { }
     }
 
     /// <summary>Every asset under a Resources folder, for <see cref="AssetDatabase.FindResource{T}"/>. Rebuilt after any change to the index.</summary>
@@ -278,8 +291,8 @@ public class EditorAssetBackend : AssetBackend
     {
         if (_guidToEntry.TryGetValue(assetId, out AssetEntry? entry)) return entry.MainAssetType;
         if (_subAssetIndex.TryGetValue(assetId, out (Guid parentGuid, int index) sub) && _guidToEntry.TryGetValue(sub.parentGuid, out AssetEntry? parent)
-            && sub.index < parent.SubAssets.Length)
-            return parent.SubAssets[sub.index].Type;
+            && parent.SubAssets is { } subs && sub.index < subs.Length)
+            return subs[sub.index].Type;
         return null;
     }
 
@@ -287,8 +300,8 @@ public class EditorAssetBackend : AssetBackend
     {
         if (_guidToEntry.TryGetValue(assetId, out AssetEntry? entry)) return entry.Path;
         if (_subAssetIndex.TryGetValue(assetId, out (Guid parentGuid, int index) sub) && _guidToEntry.TryGetValue(sub.parentGuid, out AssetEntry? parent)
-            && sub.index < parent.SubAssets.Length)
-            return $"{parent.Path}#{parent.SubAssets[sub.index].Name}";
+            && parent.SubAssets is { } subs && sub.index < subs.Length)
+            return $"{parent.Path}#{subs[sub.index].Name}";
         return null;
     }
 
@@ -325,6 +338,10 @@ public class EditorAssetBackend : AssetBackend
         if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
         // Nothing can import it until its importer is registered, so there is nothing for the main thread to do.
         if (HasUnregisteredImporter(entry)) return false;
+        // A blocking load can't wait for a background import, so it imports the asset itself. Any other load uses what
+        // the last import left, or waits if there is nothing it could read.
+        if (_background.IsPending(entry))
+            return (AssetLoader.IsMainThread && !AssetLoader.IsLoaderThread) || !HasReadableCache(assetId, entry);
         if (!File.Exists(GetCachePath(assetId))) return true;
         // It would only fail again, once for every sub-asset that loads, so they use what the last good import left.
         if (entry.FailedSourceTicks != 0 && entry.FailedSourceTicks == SourceTicks(entry)) return false;
@@ -343,6 +360,13 @@ public class EditorAssetBackend : AssetBackend
         entry.NeedsReimport = true;
         RunImport(entry);
     }
+
+    protected internal override bool IsPreparing(Guid assetId)
+        => !_background.IsEmpty && OwningEntry(assetId) is { } entry && _background.IsPending(entry);
+
+    /// <summary>Whether an asset has a cache file that the importer it has now wrote, even if its source has changed since.</summary>
+    private bool HasReadableCache(Guid assetId, AssetEntry entry)
+        => File.Exists(GetCachePath(assetId)) && (ImporterOf(entry) is not { } importer || importer.Version == entry.ImporterVersion);
 
     protected internal override bool ReadContent(Guid assetId, Asset staging, SerializationContext context)
     {
@@ -740,9 +764,13 @@ public class EditorAssetBackend : AssetBackend
     //  Importing
     // ================================================================
 
-    private void ImportDirty()
+    /// <summary>Imports every entry that needs it.</summary>
+    /// <param name="prefix">The asset path to limit background imports that are already queued to. The rest stay queued.</param>
+    /// <param name="inBackground">Whether to leave those that can be to background imports.</param>
+    private void ImportDirty(string prefix = "", bool inBackground = false)
     {
-        var dirty = _guidToEntry.Values.Where(e => e.NeedsReimport).ToList();
+        var dirty = _guidToEntry.Values.Where(e => e.NeedsReimport && (IsUnder(e.Path, prefix) || !_background.IsPending(e))).ToList();
+        if (inBackground) dirty.RemoveAll(TryImportInBackground);
         if (dirty.Count == 0) return;
 
         Runtime.Debug.Log($"Importing {dirty.Count} assets...");
@@ -810,8 +838,15 @@ public class EditorAssetBackend : AssetBackend
     {
         // Main thread only. The loader reads cache files from its own thread, which _cacheFileLock keeps apart from the
         // import replacing them.
+        _background.Cancel(entry);
         bool imported = RunImportCore(entry, requested);
+        AfterImport(entry);
+        return imported;
+    }
 
+    /// <summary>Updates what depends on an entry having been imported, whether or not that worked.</summary>
+    private void AfterImport(AssetEntry entry)
+    {
         // Every add and every reimport funnels through here, so this is the one place the shader
         // catalog has to react to a declaration having possibly changed.
         if (IsShaderPath(entry.Path))
@@ -820,40 +855,7 @@ public class EditorAssetBackend : AssetBackend
         // Scripts and plugins ask from their importers; a FodyWeavers.xml has none of its own.
         if (IsWeaverConfig(entry.Path))
             ScriptAssemblyManager.RequestRecompile();
-
-        return imported;
     }
-
-    /// <summary>
-    /// One import on its way through <see cref="PrepareImport"/>, <see cref="ExecuteImport"/> and
-    /// <see cref="CommitImport"/>. It carries everything the middle stage needs, so that stage never reads the entry,
-    /// which belongs to the main thread.
-    /// </summary>
-    private sealed class ImportJob
-    {
-        public required AssetEntry Entry;
-        public required AssetImporter Importer;
-        public required int ImporterVersion;
-        public required Importers.ImportContext Context;
-
-        /// <summary>The asset's path when the import was prepared.</summary>
-        public required string AssetPath;
-
-        /// <summary>The source's write time from before it was read, so a change made while the import runs still reads as newer.</summary>
-        public required long SourceTicks;
-
-        /// <summary>Whether the importer reported success, which it may do without producing an object.</summary>
-        public bool Succeeded;
-
-        /// <summary>Whether everything the importer produced was written out, ready to be moved into the cache.</summary>
-        public bool Written;
-
-        public WrittenAsset? Main;
-        public readonly List<WrittenAsset> Subs = [];
-    }
-
-    /// <summary>An imported object written to a temp file beside the cache file it will replace.</summary>
-    private sealed record WrittenAsset(Guid Guid, Asset Asset, string TempPath, DependencySerializationContext References);
 
     /// <summary>Takes an entry through every stage of an import. Returns whether it now has a newly imported asset.</summary>
     private bool RunImportCore(AssetEntry entry, bool requested)
@@ -869,10 +871,7 @@ public class EditorAssetBackend : AssetBackend
         }
         catch (Exception ex)
         {
-            Runtime.Debug.LogException($"Import failed for '{entry.Path}'", ex);
-            // Keep NeedsReimport true so file changes will trigger a retry.
-            // Only clear the timestamp so next scan detects the file as changed.
-            entry.LastModifiedTicks = 0;
+            ImportThrew(entry, ex);
             return false;
         }
         finally
@@ -880,9 +879,18 @@ public class EditorAssetBackend : AssetBackend
             if (job != null)
             {
                 entry.FailedSourceTicks = job.Succeeded ? 0 : job.SourceTicks;
-                DeleteTempFiles(job);
+                job.DeleteTempFiles();
             }
         }
+    }
+
+    /// <summary>Reports an exception that ended an import, and leaves the entry to be tried again.</summary>
+    private static void ImportThrew(AssetEntry entry, Exception ex)
+    {
+        Runtime.Debug.LogException($"Import failed for '{entry.Path}'", ex);
+        // Keep NeedsReimport true so file changes will trigger a retry.
+        // Only clear the timestamp so next scan detects the file as changed.
+        entry.LastModifiedTicks = 0;
     }
 
     /// <summary>
@@ -932,6 +940,7 @@ public class EditorAssetBackend : AssetBackend
         // Read settings from .meta, merge with importer defaults for any missing keys
         EchoObject? settings = null;
         string metaPath = MetaFile.GetMetaPath(absolutePath);
+        long metaTicks = File.GetLastWriteTimeUtc(metaPath).Ticks;
         if (File.Exists(metaPath))
         {
             try
@@ -951,15 +960,10 @@ public class EditorAssetBackend : AssetBackend
                 MetaFile.MergeMissingDefaults(settings, defaults);
         }
 
-        return new ImportJob
+        return new ImportJob(entry, importer, absolutePath, settings)
         {
-            Entry = entry,
-            Importer = importer,
-            ImporterVersion = importer.Version,
-            // Created with the entry's GUID so sub-assets get correct deterministic IDs
-            Context = new Importers.ImportContext(entry.Guid, absolutePath, settings),
-            AssetPath = entry.Path,
             SourceTicks = File.GetLastWriteTimeUtc(absolutePath).Ticks,
+            MetaTicks = metaTicks,
         };
     }
 
@@ -980,11 +984,11 @@ public class EditorAssetBackend : AssetBackend
         foreach (Asset sub in ctx.SubAssets)
         {
             if (sub.IsNotValid()) continue;
-            if (WriteTempCache(sub.AssetID, sub) is not { } written) return;
+            if (WriteTempCache(job, sub.AssetID, sub) is not { } written) return;
             job.Subs.Add(written);
         }
 
-        job.Main = WriteTempCache(ctx.AssetGuid, ctx.MainAsset);
+        job.Main = WriteTempCache(job, ctx.AssetGuid, ctx.MainAsset);
         job.Written = job.Main != null;
     }
 
@@ -1129,10 +1133,10 @@ public class EditorAssetBackend : AssetBackend
     /// Writes an imported object to a temp file beside its cache file, so a crash or power loss mid-write can't leave a
     /// truncated cache behind. Null, and logged, when it could not be written.
     /// </summary>
-    private WrittenAsset? WriteTempCache(Guid guid, Asset obj)
+    private WrittenAsset? WriteTempCache(ImportJob job, Guid guid, Asset obj)
     {
         string cachePath = GetCachePath(guid);
-        string tempPath = cachePath + ".tmp";
+        string tempPath = cachePath + job.TempSuffix;
         var references = new DependencySerializationContext();
 
         try
@@ -1174,15 +1178,6 @@ public class EditorAssetBackend : AssetBackend
             }
         }
         return true;
-    }
-
-    /// <summary>Deletes what an import wrote but never moved into the cache.</summary>
-    private static void DeleteTempFiles(ImportJob job)
-    {
-        foreach (WrittenAsset written in job.Subs)
-            try { File.Delete(written.TempPath); } catch { }
-        if (job.Main != null)
-            try { File.Delete(job.Main.TempPath); } catch { }
     }
 
     // ================================================================
@@ -2460,15 +2455,7 @@ public class EditorAssetBackend : AssetBackend
     {
         if (_guidToEntry.TryGetValue(guid, out AssetEntry? entry))
         {
-            // Clear old thumbnails and invalidate the cached GPU texture
-            ThumbnailGenerator.DeleteThumbnail(guid, _project.ThumbnailsPath);
-            InvalidateThumbnailTexture(guid);
-            if (entry.SubAssets != null)
-                foreach (SubAssetEntry sub in entry.SubAssets)
-                {
-                    ThumbnailGenerator.DeleteThumbnail(sub.Guid, _project.ThumbnailsPath);
-                    InvalidateThumbnailTexture(sub.Guid);
-                }
+            DeleteThumbnails(entry);
 
             entry.NeedsReimport = true;
             _refillReason = reason;
@@ -2478,12 +2465,144 @@ public class EditorAssetBackend : AssetBackend
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
             if (imported) OnAssetsImported?.Invoke([entry.Path]);
-
-            // Sub-asset thumbnails regenerate from their objects. One not loaded now is queued when it next loads.
-            foreach (SubAssetEntry sub in entry.SubAssets)
-                if (AssetDatabase.TryGetExisting(sub.Guid, out Asset subAsset) && subAsset.IsLoaded)
-                    ThumbnailGenerator.Enqueue(sub.Guid, subAsset);
+            QueueSubAssetThumbnails(entry);
         }
+    }
+
+    /// <summary>Deletes the thumbnails of an entry and its sub-assets, so that they are generated again.</summary>
+    private void DeleteThumbnails(AssetEntry entry)
+    {
+        ThumbnailGenerator.DeleteThumbnail(entry.Guid, _project.ThumbnailsPath);
+        InvalidateThumbnailTexture(entry.Guid);
+        foreach (SubAssetEntry sub in entry.SubAssets ?? [])
+        {
+            ThumbnailGenerator.DeleteThumbnail(sub.Guid, _project.ThumbnailsPath);
+            InvalidateThumbnailTexture(sub.Guid);
+        }
+    }
+
+    /// <summary>Generates thumbnails for an entry's loaded sub-assets. One not loaded now is queued when it next loads.</summary>
+    private static void QueueSubAssetThumbnails(AssetEntry entry)
+    {
+        foreach (SubAssetEntry sub in entry.SubAssets)
+            if (AssetDatabase.TryGetExisting(sub.Guid, out Asset subAsset) && subAsset.IsLoaded)
+                ThumbnailGenerator.Enqueue(sub.Guid, subAsset);
+    }
+
+    /// <summary>
+    /// Reimport an asset by GUID without waiting for it, if its importer can run in the background. Otherwise it is
+    /// reimported now, as <see cref="Reimport(Guid)"/> does. Until the import is done, the asset keeps its old content.
+    /// </summary>
+    /// <param name="guid">The asset to reimport.</param>
+    public void ReimportInBackground(Guid guid)
+    {
+        if (!_guidToEntry.TryGetValue(guid, out AssetEntry? entry)) return;
+        entry.NeedsReimport = true;
+        if (TryImportInBackground(entry)) MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
+        else Reimport(guid);
+    }
+
+    // ================================================================
+    //  Background imports
+    // ================================================================
+
+    /// <summary>Whether any asset is waiting to be imported in the background, or being imported there.</summary>
+    public bool IsImportingInBackground => !_background.IsEmpty;
+
+    /// <summary>Queues an entry to be imported in the background. False, having done nothing, when its importer can't do that.</summary>
+    private bool TryImportInBackground(AssetEntry entry)
+    {
+        if (ImporterOf(entry) is not { SupportsBackgroundImport: true } importer) return false;
+
+        // A new file's asset can be used before it is imported, as by a model that arrives along with its textures.
+        entry.MainAssetTypeName ??= importer.MainAssetType?.AssemblyQualifiedName;
+
+        // Saved with the index, so an import the editor is closed before finishing is done when it next opens.
+        entry.LastModifiedTicks = 0;
+        _background.Enqueue(entry);
+        return true;
+    }
+
+    /// <summary>Puts background imports that have finished in place, and starts more. Call once a frame.</summary>
+    public void UpdateBackgroundImports()
+    {
+        bool emptied = _background.Pump();
+
+        if (_committed.Count > 0)
+        {
+            string[] imported = [.. _committed];
+            _committed.Clear();
+            IndexVersion++;
+            OnAssetsImported?.Invoke(imported);
+        }
+
+        // Once for the whole batch, as it writes every entry. Any not saved yet are imported again if the editor crashes.
+        if (!emptied) return;
+        MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
+        // Decoding images leaves a lot of garbage, which a batch that ends here would otherwise leave until much later.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+    }
+
+    /// <summary>Starts unfinished background imports again, before a script reload replaces the importers they use.</summary>
+    internal void RestartBackgroundImports() => _background.Restart();
+
+    bool ImportQueue.IImports.IsTracked(AssetEntry entry) => ReferenceEquals(GetEntry(entry.Guid), entry);
+
+    bool ImportQueue.IImports.IsCurrent(ImportJob job)
+    {
+        AssetEntry entry = job.Entry;
+        return entry.Path == job.AssetPath && entry.Guid == job.Context.AssetGuid && entry.ImporterType == job.ImporterType
+            && SourceTicks(entry) == job.SourceTicks
+            && File.GetLastWriteTimeUtc(MetaFile.GetMetaPath(_project.GetAbsolutePath(entry.Path))).Ticks == job.MetaTicks;
+    }
+
+    ImportJob? ImportQueue.IImports.Prepare(AssetEntry entry)
+    {
+        ImportJob? job = PrepareImport(entry, requested: false);
+        if (job == null) return null;
+        // Its own temp files, as a cancelled import of the same asset may still be writing some.
+        job.TempSuffix = $".{Guid.NewGuid():N}.tmp";
+        job.Context.Scheduler = Core.Tasks.LowPriorityScheduler.Instance;
+        return job;
+    }
+
+    void ImportQueue.IImports.Execute(ImportJob job)
+    {
+        // Keeps a package's files from being replaced while one is read.
+        using IDisposable? hold = Project.IsPackagePath(job.AssetPath) ? Packages.PackageManager.Hold(_project, job.Context.Cancellation) : null;
+        ExecuteImport(job);
+    }
+
+    void ImportQueue.IImports.Commit(ImportJob job)
+    {
+        AssetEntry entry = job.Entry;
+        bool imported = false;
+        try
+        {
+            if (job.Failure != null) ImportThrew(entry, job.Failure);
+            else
+            {
+                if (job.Written) DeleteThumbnails(entry);
+                imported = CommitImport(job);
+            }
+        }
+        catch (Exception ex)
+        {
+            ImportThrew(entry, ex);
+        }
+        entry.FailedSourceTicks = job.Succeeded ? 0 : job.SourceTicks;
+        // The type was only expected, and nothing has been imported to have it.
+        if (!imported && !File.Exists(GetCachePath(entry.Guid))) entry.MainAssetType = null;
+        AfterImport(entry);
+
+        if (entry.SourceChangedOnDisk)
+        {
+            entry.SourceChangedOnDisk = false;
+            DropUndoSteps(entry);
+        }
+        if (!imported) return;
+        QueueSubAssetThumbnails(entry);
+        _committed.Add(entry.Path);
     }
 
     // What a refill during the running import is reported as: a save is a reimport the user asked for by saving.
@@ -2528,8 +2647,10 @@ public class EditorAssetBackend : AssetBackend
             foreach (SubAssetEntry sub in entry.SubAssets) Core.Undo.DropAsset(sub.Guid);
     }
 
+    /// <summary>Imports the files that have changed on disk.</summary>
     /// <param name="force">Drain the watcher immediately instead of waiting out its debounce window.</param>
-    public void ProcessFileChanges(bool force = false)
+    /// <param name="inBackground">Leave files whose importer can run in the background to do so, rather than wait for them.</param>
+    public void ProcessFileChanges(bool force = false, bool inBackground = false)
     {
         if (_watcher == null) return;
 
@@ -2550,17 +2671,24 @@ public class EditorAssetBackend : AssetBackend
             catch (Exception ex) { Runtime.Debug.LogError($"Failed to process change to '{evt.Path}': {ex.Message}"); }
         }
 
-        ImportRegistered(toImport, deleted);
+        ImportRegistered(toImport, deleted, inBackground);
     }
 
     /// <summary>Imports a batch of registered files, then saves the index and reports what was imported and deleted.</summary>
-    internal void ImportRegistered(List<AssetEntry> toImport, List<string> deleted)
+    /// <param name="toImport">The files to import.</param>
+    /// <param name="deleted">The paths to report as deleted.</param>
+    /// <param name="inBackground">Whether to leave those that can be to background imports, which report them once done.</param>
+    internal void ImportRegistered(List<AssetEntry> toImport, List<string> deleted, bool inBackground = false)
     {
         var imported = new List<string>();
 
         foreach (AssetEntry entry in toImport)
         {
-            try { ImportRegisteredChange(entry, imported); }
+            try
+            {
+                if (inBackground && TryImportInBackground(entry)) entry.SourceChangedOnDisk = true;
+                else ImportRegisteredChange(entry, imported);
+            }
             catch (Exception ex) { Runtime.Debug.LogError($"Failed to import '{entry.Path}': {ex.Message}"); }
         }
 
@@ -2737,25 +2865,29 @@ public class EditorAssetBackend : AssetBackend
     /// Main-thread only, since it imports.
     /// </para>
     /// </summary>
-    public void Refresh()
+    /// <param name="inBackground">Leave files whose importer can run in the background to do so, rather than wait for them.</param>
+    public void Refresh(bool inBackground = false)
     {
         if (!AssetLoader.IsMainThread)
         {
             Runtime.Debug.LogWarning("AssetDatabase.Refresh must run on the main thread; ignoring.");
             return;
         }
-        Reconcile("");
+        Reconcile("", inBackground);
     }
 
     /// <summary> Imports what changed under an asset path prefix. Entries for files that are gone become missing. </summary>
-    public void Reconcile(string assetPathPrefix)
+    public void Reconcile(string assetPathPrefix) => Reconcile(assetPathPrefix, inBackground: false);
+
+    private void Reconcile(string assetPathPrefix, bool inBackground)
     {
         if (!AssetLoader.IsMainThread) return;
 
         _watcher?.WatchNewRoots();
-        ProcessFileChanges(force: true);
-        ScanAssets(NormalizePath(assetPathPrefix));
-        ImportDirty();
+        ProcessFileChanges(force: true, inBackground);
+        string prefix = NormalizePath(assetPathPrefix);
+        ScanAssets(prefix);
+        ImportDirty(prefix, inBackground);
         MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
         RefreshResourcesMap();
         InvalidateFolderIndex();
@@ -2910,6 +3042,8 @@ public class EditorAssetBackend : AssetBackend
     /// <summary> Dispose the asset watcher, clear thumbnail textures, and unregister this instance from the global AssetDatabase.Current. </summary>
     public void Dispose()
     {
+        _background.Dispose();
+
         _watcher?.Dispose();
         _watcher = null;
 

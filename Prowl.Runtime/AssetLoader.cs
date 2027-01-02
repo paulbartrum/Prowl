@@ -45,7 +45,11 @@ internal static class AssetLoader
     [ThreadStatic] private static bool s_isLoaderThread;
     private static int s_mainThreadId;
 
+    /// <summary>Whether this thread only ever does work that loads wait for, so it must not wait for a load itself.</summary>
     public static bool IsLoaderThread => s_isLoaderThread;
+
+    /// <summary>Makes loading an asset on this thread an error from here on, for a thread whose work loads wait for.</summary>
+    public static void ForbidLoadsOnThisThread() => s_isLoaderThread = true;
 
     /// <summary>The main thread publishes loads. Until one is set every thread publishes its own.</summary>
     public static void SetMainThread() => s_mainThreadId = Environment.CurrentManagedThreadId;
@@ -185,8 +189,15 @@ internal static class AssetLoader
     /// <summary>Publishes every finished background load. Main thread, once at the start of each frame.</summary>
     public static void Pump()
     {
-        while (s_mainThread.TryDequeue(out Job? job))
+        int waiting = s_mainThread.Count;
+        for (int i = 0; i < waiting && s_mainThread.TryDequeue(out Job? job); i++)
         {
+            if (AssetDatabase.IsPreparing(job.Asset.AssetID))
+            {
+                s_mainThread.Enqueue(job);
+                continue;
+            }
+
             lock (job)
             {
                 if (!job.Read)
@@ -198,8 +209,8 @@ internal static class AssetLoader
             Publish(job);
         }
 
-        while (s_completed.TryDequeue(out Job? job))
-            Publish(job);
+        while (s_completed.TryDequeue(out Job? done))
+            Publish(done);
     }
 
     private static bool NeedsLoading(Asset asset, bool retryFailed)

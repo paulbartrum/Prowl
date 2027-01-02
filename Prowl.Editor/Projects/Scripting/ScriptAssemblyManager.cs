@@ -728,6 +728,9 @@ public static class ScriptAssemblyManager
             BackgroundTasks.RemoveFromScripts();
             EditorNotices.RemoveFromScripts();
 
+            // Their importers may be about to be replaced.
+            EditorAssetBackend.Instance?.RestartBackgroundImports();
+
             // The walk carries modules over too, so only ones it won't reach are dropped.
             EngineModules.StopForReload(oldAssemblies, type => worlds.Count > 0
                 && newAssemblies.Find(a => a.GetName().Name == type.Assembly.GetName().Name)?.GetType(type.FullName!) != null);

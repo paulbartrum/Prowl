@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Prowl.Runtime;
 
@@ -57,6 +59,18 @@ public class ImportContext
 
     /// <summary>Importer settings from .meta file.</summary>
     public Echo.EchoObject? Settings { get; }
+
+    /// <summary>
+    /// Cancelled when the result is no longer wanted, such as when the file changes again. A slow importer can throw for
+    /// it to stop early, and one that doesn't has its result thrown away.
+    /// </summary>
+    public CancellationToken Cancellation { get; init; }
+
+    /// <summary>
+    /// Where the importer should run work it spreads over several threads, such as through <see cref="ParallelOptions"/>.
+    /// For an import in the background, its threads give way to the editor's, so the editor still runs smoothly.
+    /// </summary>
+    public TaskScheduler Scheduler { get; internal set; } = TaskScheduler.Default;
 
     /// <summary>The source file's name without its extension - the usual choice for naming the
     /// main asset (see <see cref="SetMainAsset"/>).</summary>
