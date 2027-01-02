@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -34,9 +35,14 @@ internal sealed class LowPriorityScheduler : TaskScheduler
         for (int i = 0; i < MaximumConcurrencyLevel; i++)
             StartThread("Prowl Low Priority Worker", () =>
             {
-                foreach (Task task in _tasks.GetConsumingEnumerable()) TryExecuteTask(task);
+                while (true) RunNext();
             });
     }
+
+    /// <summary>Waits for a task and runs it.</summary>
+    // A method of its own, so that waiting for the next task doesn't keep the last one, and what it captured, alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RunNext() => TryExecuteTask(_tasks.Take());
 
     /// <summary>Starts a thread of its own with the same low priority, which can also help run the tasks it waits for.</summary>
     /// <param name="name">The thread's name.</param>

@@ -5,6 +5,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Theming;
@@ -124,6 +126,9 @@ internal sealed class ImportQueue : IDisposable
             finally { job.DeleteTempFiles(); }
         }
 
+        // Its asset may be gone, and a large import is worth stopping.
+        if (_running is { } running && !_imports.IsTracked(running.Entry)) running.Cancel();
+
         while (_prepared < MaxPrepared && _waiting.TryDequeue(out AssetEntry? entry))
             if (_pending.TryGetValue(entry, out ImportJob? job) && job == null)
                 Start(entry);
@@ -196,12 +201,19 @@ internal sealed class ImportQueue : IDisposable
     {
         // The main thread publishes what other threads load, so an importer that waited for a load could hang.
         AssetLoader.ForbidLoadsOnThisThread();
-        foreach (ImportJob job in _ready.GetConsumingEnumerable())
-        {
-            _running = job;
-            Run(job);
-            _running = null;
-        }
+        while (RunNext()) { }
+    }
+
+    /// <summary>Waits for an import and runs it. Returns false once the queue is disposed.</summary>
+    // A method of its own, so that waiting for the next import doesn't keep the last one, with its texture, alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool RunNext()
+    {
+        if (!_ready.TryTake(out ImportJob? job, Timeout.Infinite)) return false;
+        _running = job;
+        Run(job);
+        _running = null;
+        return true;
     }
 
     /// <summary>Runs one import, leaving any error for the main thread to report.</summary>
@@ -239,7 +251,7 @@ internal sealed class ImportQueue : IDisposable
         private volatile string _status = "";
         private volatile float _progress = -1f;
         private volatile bool _done;
-        private (int Done, int Total, ImportJob? Job) _shown;
+        private (int Done, int Total, string? Path) _shown;
 
         /// <summary>How many imports the batch has had so far. Main thread only.</summary>
         public int Total;
@@ -256,11 +268,11 @@ internal sealed class ImportQueue : IDisposable
         /// <param name="running">The import running now. Null between two, which keeps showing the last one.</param>
         public void Update(int done, ImportJob? running)
         {
-            running ??= _shown.Job;
-            if (running == null || _shown == (done, Total, running)) return;
-            _shown = (done, Total, running);
+            string? path = running?.AssetPath ?? _shown.Path;
+            if (path == null || _shown == (done, Total, path)) return;
+            _shown = (done, Total, path);
 
-            string name = Path.GetFileName(running.AssetPath);
+            string name = Path.GetFileName(path);
             _status = Total > 1
                 ? Loc.Get("editor.task_importing_many", new { name, number = Math.Min(done + 1, Total), total = Total })
                 : Loc.Get("editor.task_importing_one", new { name });

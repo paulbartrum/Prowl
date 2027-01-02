@@ -47,6 +47,8 @@ public static class ThumbnailGenerator
         public Task<byte[]>? Encoded;
         public int Width, Height;
         public bool Stale;
+        // Something it shows is being imported, so it waits until no imports are left.
+        public bool AfterImports;
     }
 
     // Wall-clock (not frame-count) cap on waiting for dependencies to stream in. Frame rate is a
@@ -100,9 +102,15 @@ public static class ThumbnailGenerator
             return;
         }
 
-        if (s_queue.Count == 0) return;
-
-        ThumbnailJob job = s_queue.Dequeue();
+        ThumbnailJob? job = null;
+        for (int i = s_queue.Count; i > 0 && job == null; i--)
+        {
+            job = s_queue.Dequeue();
+            if (!job.AfterImports || !db.IsImportingInBackground) continue;
+            s_queue.Enqueue(job);
+            job = null;
+        }
+        if (job == null) return;
         s_queued.Remove(job.Guid);
 
         if (job.Asset.IsDisposed || File.Exists(GetThumbnailPath(job.Guid, db.ThumbnailsPath))) return;
@@ -122,6 +130,17 @@ public static class ThumbnailGenerator
         {
             s_active = null;
             AssetDatabase.ReleaseAll(job);
+            return;
+        }
+
+        // Imports can take far longer than the time budget below, so let other thumbnails go first.
+        if (db.IsImportingInBackground && IsShowingUnfinishedImport(db, job))
+        {
+            s_active = null;
+            AssetDatabase.ReleaseAll(job);
+            job.AfterImports = true;
+            job.FirstWaitTimestamp = 0;
+            if (s_queued.Add(job.Guid)) s_queue.Enqueue(job);
             return;
         }
 
@@ -233,6 +252,15 @@ public static class ThumbnailGenerator
         {
             Debug.LogExceptionOnce($"Thumbnail.Save.{job.Guid}", $"Saving thumbnail failed for {job.Guid}:", ex);
         }
+    }
+
+    /// <summary>Whether the thumbnail's asset, or anything it depends on, is waiting to be imported in the background.</summary>
+    private static bool IsShowingUnfinishedImport(EditorAssetBackend db, ThumbnailJob job)
+    {
+        if (db.IsPreparing(job.Guid)) return true;
+        foreach (Guid dep in db.Dependencies.GetTransitiveDependencies([job.Guid]))
+            if (db.IsPreparing(dep)) return true;
+        return false;
     }
 
     /// <summary>
@@ -353,7 +381,7 @@ public static class ThumbnailGenerator
     /// <summary>Decodes an image file, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
-        using Image image = Image.Load(filePath);
+        using Image image = Image.Load(Importers.ImportHelper.ReadSourceFile(filePath));
 
         // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
         return FitToSquare(image.RootFrame, new CropOperation());

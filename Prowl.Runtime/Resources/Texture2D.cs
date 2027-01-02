@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 using Prowl.Aperture;
 using Prowl.Aperture.Processing;
@@ -483,7 +482,6 @@ public sealed class Texture2D : Texture, ISerializable
     /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
     /// <param name="format">The format to store.</param>
     /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
-    /// <param name="scheduler">Runs the encoding of a compressed format, or null for the thread pool.</param>
     /// <returns>The new texture.</returns>
     /// <exception cref="ArgumentException">
     /// There are no levels, they differ in pixel format, or <paramref name="format"/> is uncompressed and they are not
@@ -491,7 +489,16 @@ public sealed class Texture2D : Texture, ISerializable
     /// </exception>
     /// <exception cref="NotSupportedException">Images cannot be stored as <paramref name="format"/>.</exception>
     public static Texture2D FromMipChain(IReadOnlyList<ImageFrame> levels, bool srgb, TextureFormat format,
-        TextureEncodeQuality quality = TextureEncodeQuality.Balanced, TaskScheduler? scheduler = null)
+        TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
+        => FromMipChain(levels, srgb, format, new TextureEncodeOptions { Quality = quality });
+
+    /// <inheritdoc cref="FromMipChain(IReadOnlyList{ImageFrame}, bool, TextureFormat, TextureEncodeQuality)"/>
+    /// <param name="levels">The levels, level 0 first, all in one pixel format.</param>
+    /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
+    /// <param name="format">The format to store.</param>
+    /// <param name="options">How to encode a compressed format.</param>
+    /// <exception cref="OperationCanceledException">The encoding was cancelled through <paramref name="options"/>.</exception>
+    public static Texture2D FromMipChain(IReadOnlyList<ImageFrame> levels, bool srgb, TextureFormat format, TextureEncodeOptions options)
     {
         ArgumentNullException.ThrowIfNull(levels);
         if (levels.Count == 0)
@@ -517,7 +524,6 @@ public sealed class Texture2D : Texture, ISerializable
         };
         try
         {
-            TextureEncodeOptions options = new() { Quality = quality, Scheduler = scheduler };
             byte[][] stored = new byte[levels.Count][];
 
             for (int mip = 0; mip < levels.Count; mip++)

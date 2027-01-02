@@ -2383,6 +2383,7 @@ public partial class EditorApplication : Game
 
         // Cancels package work that has not started changing the project, and waits for any that has.
         Packages.PackageManager.Detach();
+        EditorAssetBackend.Instance?.SaveBackgroundImports();
         base.Closing();
     }
 

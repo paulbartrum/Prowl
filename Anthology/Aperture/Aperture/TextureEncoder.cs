@@ -20,6 +20,9 @@ public sealed class TextureEncodeOptions
 
     /// <summary>Runs the rows of blocks, or null for the thread pool.</summary>
     public TaskScheduler? Scheduler { get; set; }
+
+    /// <summary>Stops an encode early, which then throws <see cref="OperationCanceledException"/>.</summary>
+    public CancellationToken CancellationToken { get; set; }
 }
 
 /// <summary>
@@ -222,6 +225,7 @@ public static class TextureEncoder
             {
                 MaxDegreeOfParallelism = options.MaxDegreeOfParallelism > 0 ? options.MaxDegreeOfParallelism : -1,
                 TaskScheduler = options.Scheduler ?? TaskScheduler.Default,
+                CancellationToken = options.CancellationToken,
             };
 
             Parallel.For(0, down, parallel, job.CreateScratch, job.Row, _ => { });

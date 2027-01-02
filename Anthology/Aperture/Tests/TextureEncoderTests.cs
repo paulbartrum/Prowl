@@ -410,6 +410,14 @@ public sealed class TextureEncoderTests
         return pixels;
     }
 
+    [Fact]
+    public void Encode_StopsWhenCancelled()
+    {
+        TextureEncodeOptions options = new() { CancellationToken = new CancellationToken(canceled: true) };
+
+        Assert.ThrowsAny<OperationCanceledException>(() => TextureEncoder.Encode(new byte[8 * 8 * 4], 8, 8, TextureFormat.Bc7Unorm, options));
+    }
+
     // Encodes then decodes a 4x4 block of pixels.
     private static byte[] RoundTrip4x4(ReadOnlySpan<byte> source, TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
         => RoundTrip(source, 4, 4, quality);

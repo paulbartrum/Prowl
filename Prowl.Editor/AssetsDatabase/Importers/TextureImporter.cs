@@ -53,13 +53,14 @@ public class TextureImporter : AssetImporter
     {
         TextureImportSettings s = TextureImportSettings.Read(ctx.Settings, ctx.AbsolutePath);
 
-        byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
+        byte[] data = ImportHelper.ReadSourceFile(ctx.AbsolutePath);
         Aperture.ImageInfo info = Aperture.Image.Identify(data);
         TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info, IsOpaqueColour(s, info));
         using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
         ctx.Cancellation.ThrowIfCancellationRequested();
 
-        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, QualityOf(s.Compression), ctx.Scheduler);
+        Aperture.TextureEncodeOptions encoding = new() { Quality = QualityOf(s.Compression), Scheduler = ctx.Scheduler, CancellationToken = ctx.Cancellation };
+        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, encoding);
         texture.Name = ctx.FileName;
         texture.Filter = s.Filter;
         texture.WrapU = s.WrapU;

@@ -27,6 +27,19 @@ public static class ImportHelper
         return ctx;
     }
 
+    /// <summary>
+    /// Reads a whole source file while letting others change, move or delete it. An importer that can run in the
+    /// background should use this, as a plain read would make doing so fail meanwhile.
+    /// </summary>
+    /// <param name="path">The file's absolute path.</param>
+    public static byte[] ReadSourceFile(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        byte[] data = new byte[stream.Length];
+        stream.ReadExactly(data);
+        return data;
+    }
+
     /// <summary> Import an Echo file whose concrete type is written in the file itself, for assets the editor has no specific importer for. Same as ImportEcho&lt;T&gt; without naming the type up front. </summary>
     public static bool ImportEchoObject(ImportContext ctx, string errorLabel)
         => ImportEcho<Asset>(ctx, errorLabel);

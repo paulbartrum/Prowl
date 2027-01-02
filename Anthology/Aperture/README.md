@@ -326,4 +326,4 @@ Aperture is safe to use from several threads at once, as long as concurrent call
 
 - `DecodeOptions.Default` and `TextureEncodeOptions.Default` return a new object each time, so changing one affects nobody else.
 - A decoder or encoder you register is a single instance that every thread uses, possibly several at once, so it must be thread-safe.
-- `TextureEncoder` already spreads one encode across cores. `TextureEncodeOptions.MaxDegreeOfParallelism` limits how many it uses, and `TextureEncodeOptions.Scheduler` runs it somewhere other than the thread pool.
+- `TextureEncoder` already spreads one encode across cores. `TextureEncodeOptions.MaxDegreeOfParallelism` limits how many it uses, and `TextureEncodeOptions.Scheduler` runs it somewhere other than the thread pool. `TextureEncodeOptions.CancellationToken` stops one early.

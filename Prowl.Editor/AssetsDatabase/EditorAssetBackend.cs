@@ -342,9 +342,9 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         // the last import left, or waits if there is nothing it could read.
         if (_background.IsPending(entry))
             return (AssetLoader.IsMainThread && !AssetLoader.IsLoaderThread) || !HasReadableCache(assetId, entry);
-        if (!File.Exists(GetCachePath(assetId))) return true;
-        // It would only fail again, once for every sub-asset that loads, so they use what the last good import left.
+        // It would only fail again, once for every asset that loads, so they use what the last good import left, if any.
         if (entry.FailedSourceTicks != 0 && entry.FailedSourceTicks == SourceTicks(entry)) return false;
+        if (!File.Exists(GetCachePath(assetId))) return true;
         if (entry.NeedsReimport) return true;
 
         AssetImporter? importer = ImporterOf(entry);
@@ -783,15 +783,7 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
 
         foreach (AssetEntry? entry in dirty)
         {
-            bool ok = RunImport(entry);
-
-            if (entry.SourceChangedOnDisk)
-            {
-                entry.SourceChangedOnDisk = false;
-                DropUndoSteps(entry);
-            }
-
-            if (ok)
+            if (RunImport(entry))
                 succeeded.Add(entry.Path);
 
             // Importing keeps nothing loaded, but what it allocated on the way lingers until collected.
@@ -855,6 +847,12 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         // Scripts and plugins ask from their importers; a FodyWeavers.xml has none of its own.
         if (IsWeaverConfig(entry.Path))
             ScriptAssemblyManager.RequestRecompile();
+
+        if (entry.SourceChangedOnDisk)
+        {
+            entry.SourceChangedOnDisk = false;
+            DropUndoSteps(entry);
+        }
     }
 
     /// <summary>Takes an entry through every stage of an import. Returns whether it now has a newly imported asset.</summary>
@@ -2532,15 +2530,27 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         {
             string[] imported = [.. _committed];
             _committed.Clear();
+            if (_unsavedSince == 0) _unsavedSince = System.Diagnostics.Stopwatch.GetTimestamp();
             IndexVersion++;
             OnAssetsImported?.Invoke(imported);
         }
 
-        // Once for the whole batch, as it writes every entry. Any not saved yet are imported again if the editor crashes.
+        // Now and then rather than for each import, as it writes every entry. A crash loses only the imports since.
+        if (_unsavedSince != 0 && (emptied || System.Diagnostics.Stopwatch.GetElapsedTime(_unsavedSince).TotalSeconds > 30)) SaveBackgroundImports();
         if (!emptied) return;
-        MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
         // Decoding images leaves a lot of garbage, which a batch that ends here would otherwise leave until much later.
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+    }
+
+    // When the first background import that hasn't been saved in the index was committed, or 0.
+    private long _unsavedSince;
+
+    /// <summary>Saves the background imports that are done, so that they aren't done again when the project next opens.</summary>
+    internal void SaveBackgroundImports()
+    {
+        if (_unsavedSince == 0) return;
+        _unsavedSince = 0;
+        MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
     }
 
     /// <summary>Starts unfinished background imports again, before a script reload replaces the importers they use.</summary>
@@ -2594,12 +2604,6 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         // The type was only expected, and nothing has been imported to have it.
         if (!imported && !File.Exists(GetCachePath(entry.Guid))) entry.MainAssetType = null;
         AfterImport(entry);
-
-        if (entry.SourceChangedOnDisk)
-        {
-            entry.SourceChangedOnDisk = false;
-            DropUndoSteps(entry);
-        }
         if (!imported) return;
         QueueSubAssetThumbnails(entry);
         _committed.Add(entry.Path);
@@ -2626,14 +2630,6 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
 
         if (!toImport.Contains(entry))
             toImport.Add(entry);
-    }
-
-    /// <summary>Import a file that was registered earlier in this batch. The import refills whatever is loaded from it.</summary>
-    private void ImportRegisteredChange(AssetEntry entry, List<string> imported)
-    {
-        if (RunImport(entry)) imported.Add(entry.Path);
-        entry.SourceChangedOnDisk = false;
-        DropUndoSteps(entry);
     }
 
     /// <summary>
@@ -2686,8 +2682,9 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
         {
             try
             {
-                if (inBackground && TryImportInBackground(entry)) entry.SourceChangedOnDisk = true;
-                else ImportRegisteredChange(entry, imported);
+                // The import refills whatever is loaded from the file.
+                entry.SourceChangedOnDisk = true;
+                if (!(inBackground && TryImportInBackground(entry)) && RunImport(entry)) imported.Add(entry.Path);
             }
             catch (Exception ex) { Runtime.Debug.LogError($"Failed to import '{entry.Path}': {ex.Message}"); }
         }
@@ -3043,6 +3040,7 @@ public class EditorAssetBackend : AssetBackend, ImportQueue.IImports
     public void Dispose()
     {
         _background.Dispose();
+        SaveBackgroundImports();
 
         _watcher?.Dispose();
         _watcher = null;

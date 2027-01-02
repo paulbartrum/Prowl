@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 
 using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Importers;
+using Prowl.Editor.Thumbnails;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -13,8 +14,9 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// An importer that runs in the background. Its file names one sub-asset to make, or says "fail" or "load" to fail the
-/// import or try to load <see cref="LoadDuringImport"/>.
+/// An importer that runs in the background. Its file names one sub-asset to make, or says "fail", "throw", "load" or "wait" to
+/// fail the import, throw, try to load <see cref="LoadDuringImport"/>, or wait to be cancelled when
+/// it runs in the background.
 /// </summary>
 [ImporterFor(".bgtest")]
 public sealed class BackgroundTestImporter : AssetImporter
@@ -27,6 +29,9 @@ public sealed class BackgroundTestImporter : AssetImporter
 
     /// <summary>The asset to load during an import.</summary>
     public static Asset? LoadDuringImport;
+
+    /// <summary>Whether an import that waited to be cancelled was. Null until it stops waiting.</summary>
+    public static bool? Cancelled;
 
     /// <inheritdoc/>
     public override int Version => 1;
@@ -46,7 +51,9 @@ public sealed class BackgroundTestImporter : AssetImporter
         if (background) Assert.True(Gate.Wait(TimeSpan.FromSeconds(30)));
 
         if (text == "fail") return false;
+        if (text == "throw") throw new InvalidDataException("Meant to fail");
         if (text == "load") LoadDuringImport!.Load();
+        if (text == "wait" && background) Cancelled = ctx.Cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
         ctx.AddSubAsset(text, new Material(), SubAssetIdentity.Key(text));
         ctx.SetMainAsset(new Material { Name = ctx.FileName });
         return true;
@@ -133,6 +140,19 @@ public sealed class BackgroundImportTests : EditorTestHarness
         Assert.Empty(Directory.GetFiles(Project.CachePath, $"*{guid}*"));
     }
 
+    /// <summary>Checks that deleting an asset stops its import, rather than letting it run to the end for nothing.</summary>
+    [Fact]
+    public void DeletingAnAsset_CancelsItsImport()
+    {
+        BackgroundTestImporter.Cancelled = null;
+        Change("A.bgtest", "wait");
+        WaitForRuns(1);
+        Assets.DeleteAsset("A.bgtest");
+
+        PumpUntil(() => BackgroundTestImporter.Cancelled != null);
+        Assert.True(BackgroundTestImporter.Cancelled);
+    }
+
     /// <summary>Checks that an asset that is moved during its import ends up imported under its new name.</summary>
     [Fact]
     public void AnAssetMovedDuringItsImport_IsImportedAtItsNewPath()
@@ -197,6 +217,66 @@ public sealed class BackgroundImportTests : EditorTestHarness
         Assert.False(Assets.NeedsMainThread(guid));
     }
 
+    /// <summary>Checks that a new file that can't be imported isn't tried again each time something loads it.</summary>
+    [Fact]
+    public void ANewFileThatFails_IsTriedOnce()
+    {
+        Change("A.bgtest", "throw");
+        Finish();
+        Guid guid = Assets.PathToGuid("A.bgtest");
+
+        Assert.False(Assets.NeedsMainThread(guid));
+        Assert.Single(BackgroundTestImporter.Runs);
+
+        Change("A.bgtest", "one");
+        Finish();
+        Assert.Equal("one", Content(guid));
+    }
+
+    /// <summary>Checks that a changed file is no longer marked as one once any kind of import has read it.</summary>
+    [Fact]
+    public void AReimportThatReplacesAQueuedOne_ClearsItsChange()
+    {
+        BackgroundTestImporter.Gate.Reset();
+        Change("A.bgtest", "one");
+        AssetEntry entry = Assets.GetEntry(Assets.PathToGuid("A.bgtest"))!;
+        Assert.True(entry.SourceChangedOnDisk);
+
+        Assets.Reimport(entry.Guid);
+        Assert.False(entry.SourceChangedOnDisk);
+    }
+
+    /// <summary>Checks that a thumbnail waits for the imports of what it shows, without holding up the others.</summary>
+    [Fact]
+    public void AThumbnail_WaitsForWhatItShows()
+    {
+        Guid shown = ImportNow("Shown.bgtest", "old");
+        Guid user = ImportNow("User.bgtest", "user");
+        TestImages.WriteSolidPng(AssetAbsolutePath("Page.png"), 4, 1, 2, 3);
+        Guid other = Assets.ImportFile("Page.png");
+        Assets.Dependencies.SetDependencies(user, [shown]);
+        BackgroundTestImporter.Gate.Reset();
+        Change("Shown.bgtest", "new");
+
+        ThumbnailGenerator.DeleteAll();
+        ThumbnailGenerator.Enqueue(user, AssetDatabase.Get<Material>(user)!);
+        ThumbnailGenerator.Enqueue(other, AssetDatabase.Get<Texture2D>(other)!);
+        string made = ThumbnailGenerator.GetThumbnailPath(other, Project.ThumbnailsPath);
+        PumpUntil(() =>
+        {
+            ThumbnailGenerator.ProcessOne();
+            return File.Exists(made) && ThumbnailGenerator.QueuedCount == 1;
+        });
+
+        Finish();
+        PumpUntil(() =>
+        {
+            ThumbnailGenerator.ProcessOne();
+            return ThumbnailGenerator.QueuedCount == 0;
+        });
+        ThumbnailGenerator.DeleteAll();
+    }
+
     /// <summary>Checks that an importer that loads an asset, which it must not do, doesn't hang.</summary>
     [Fact]
     public void AnImporterThatLoadsAnAsset_DoesNotHang()
@@ -236,6 +316,34 @@ public sealed class BackgroundImportTests : EditorTestHarness
 
         Assert.False(Assets.GetEntry(guid)!.NeedsReimport);
         Assert.Contains(("one", false), BackgroundTestImporter.Runs);
+    }
+
+    /// <summary>Checks that closing the editor partway through a batch keeps the imports that are done.</summary>
+    [Fact]
+    public void ClosingPartwayThroughABatch_KeepsWhatIsDone()
+    {
+        BackgroundTestImporter.Gate.Reset();
+        Change("A.bgtest", "one");
+        Change("B.bgtest", "wait");
+        BackgroundTestImporter.Gate.Set();
+        WaitForRuns(2);
+        Assert.Equal(["A.bgtest"], _reported);
+
+        ReopenDatabase();
+        Assert.Equal([("one", true), ("wait", true), ("wait", false)], BackgroundTestImporter.Runs);
+        Assert.Equal("one", Content(Assets.PathToGuid("A.bgtest")));
+        Assert.Equal("wait", Content(Assets.PathToGuid("B.bgtest")));
+    }
+
+    /// <summary>Checks that reading a source file works while another program has it open for writing.</summary>
+    [Fact]
+    public void ReadSourceFile_DoesNotNeedTheFileToItself()
+    {
+        string path = AssetAbsolutePath("Open.bin");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+
+        Assert.Equal([1, 2, 3], ImportHelper.ReadSourceFile(path));
     }
 
     /// <summary>Checks that a texture imports in the background.</summary>
