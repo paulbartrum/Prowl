@@ -175,7 +175,10 @@ public sealed class ExrDecoder : DecoderBase
                 if (scratch is null || scratch.Length < needed)
                 {
                     if (scratch is not null)
+                    {
                         BufferPool.Bytes.Return(scratch);
+                        scratch = null; // avoid a double return if Rent throws
+                    }
 
                     scratch = BufferPool.Bytes.Rent(needed);
                 }

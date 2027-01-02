@@ -318,7 +318,7 @@ Aperture is safe to use from several threads at once, as long as concurrent call
 
 **Not safe to call concurrently**
 
-- Disposing an `Image` while another thread still uses its pixels. Pooled pixel memory goes back to the pool and can be handed straight to another image.
+- Disposing an `Image` while another thread still uses its pixels. Pooled pixel memory goes back to the pool and can be handed straight to another image, or to anything else in the process that uses `ArrayPool<byte>.Shared`.
 - Writing to a frame's pixels (the spans from `Pixels`, `GetRow` and the like are writable) while another thread reads, saves or encodes them.
 - Sharing one `Stream` between calls that run at the same time.
 
